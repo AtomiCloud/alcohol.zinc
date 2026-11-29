@@ -41,9 +41,10 @@ Status Summary (2025-10-12)
 
   - Enforce EntitlementKeys.HabitsMax on habit create and enable toggle in controller via EntitlementService.EnsureHabitsAllowed (App/Modules/Habit/API/V1/HabitController.cs:1–200, App/Modules/Entitlement/EntitlementService.cs:1–120).
 
-- Phase 5 — Weekly Award Job: COMPLETED (now event-driven)
-  - External event triggers per-user award via `POST /api/v1/Protection/award-weekly`.
-  - Server evaluates prior week and awards +1 freeze per perfect habit week using FreezeAwardData ledger; clamps to cap via EntitlementService (App/Modules/Protection/ProtectionAwardService.cs, ProtectionController, Startup DI).
+- Phase 5 — Weekly Award Job: REPLACED by starter-weekly-v1 (freeze option B)
+  - The per-habit award (ProtectionAwardService, FreezeAwardData ledger, add-then-clamp) is removed.
+  - FreezeWeeklyHostedService evaluates one account-wide freeze per perfect Sunday–Saturday week, capped at 0/3/5, with a starter allowance; `POST /api/v1/Protection/award-weekly` runs the same evaluation for one user (Domain/Protection/StarterWeeklyRules.cs, Domain/Protection/FreezeCapService.cs, App/Modules/Protection/Data/ProtectionRepository.cs).
+  - Shipped in two releases: a bridge (schema + code, legacy rule) and an activation migration that inserts the `starter-weekly-v1` marker. See docs/habit-protections-spec.md.
 
 Key Services & Responsibilities
 

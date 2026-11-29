@@ -55,6 +55,8 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
   public DbSet<UserProtectionData> UserProtections { get; set; }
   public DbSet<FreezeAwardData> FreezeAwards { get; set; }
   public DbSet<FreezeConsumptionData> FreezeConsumptions { get; set; }
+  public DbSet<UserFreezeWeekAwardData> UserFreezeWeekAwards { get; set; }
+  public DbSet<PolicyActivationData> PolicyActivations { get; set; }
   // Penalty
   public DbSet<PenaltyData> Penalties { get; set; }
   public DbSet<CharityBalanceData> CharityBalances { get; set; }
@@ -306,6 +308,18 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
     // Protections
     var protection = modelBuilder.Entity<UserProtectionData>();
     protection.HasKey(x => x.Id);
+    protection.HasIndex(x => x.UserId).IsUnique();
+    protection.Property(x => x.StarterAllowanceClaimed).HasDefaultValue(0);
+    protection.ToTable(t =>
+    {
+      t.HasCheckConstraint("CK_UserProtections_FreezeCurrent_NonNegative", "\"FreezeCurrent\" >= 0");
+      t.HasCheckConstraint("CK_UserProtections_StarterAllowanceClaimed", "\"StarterAllowanceClaimed\" IN (0, 3, 5)");
+    });
+
+    var weekAward = modelBuilder.Entity<UserFreezeWeekAwardData>();
+    weekAward.HasIndex(x => new { x.UserId, x.WeekStart }).IsUnique();
+    weekAward.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+    weekAward.ToTable(t => t.HasCheckConstraint("CK_UserFreezeWeekAwards_Amount", "\"Amount\" IN (0, 1)"));
 
     var award = modelBuilder.Entity<FreezeAwardData>();
     award.HasIndex(x => new { x.HabitId, x.WeekStart }).IsUnique();

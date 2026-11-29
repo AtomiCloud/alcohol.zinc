@@ -2,20 +2,31 @@ using CSharp_Result;
 
 namespace Domain.Protection;
 
+// Every write runs in one transaction under the user's lock (the same lock as the quotas and
+// subscription changes): it reads a ProtectionSnapshot, asks the domain to decide, and commits.
 public interface IProtectionRepository
 {
   Task<Result<UserProtectionPrincipal?>> GetProtection(string userId);
-  Task<Result<UserProtectionPrincipal>> UpsertProtection(string userId);
 
-  // Single user-level freeze day consumption (one per date)
-  Task<Result<bool>> TryConsumeFreeze(string userId, DateOnly date);
+  // Whether a freeze policy was activated (a durable marker, read fresh every time).
+  Task<Result<bool>> IsPolicyActive(string policy);
 
-  // Award n freeze days to user-level pool (cap handled by service/policy; repo should only persist)
-  Task<Result<Unit>> IncrementFreeze(string userId, int n);
+  // Commits the decided state (and its one-time notice) and returns the committed balance and cap.
+  Task<Result<FreezeBalance>> Reconcile(string userId, Func<ProtectionSnapshot, ProtectionChange> reconcile);
 
-  // Ledgers for idempotency
-  Task<Result<bool>> RecordFreezeAwardIfAbsent(Guid habitId, DateOnly weekStart);
+  // Reconciles, then protects the date: an already-protected date returns true without a second
+  // debit; otherwise one freeze is spent if the reconciled balance has one.
+  Task<Result<bool>> TryConsumeFreeze(string userId, DateOnly date,
+    Func<ProtectionSnapshot, ProtectionChange> reconcile);
 
-  // Clamp balance to cap (for downgrades)
-  Task<Result<Unit>> ClampFreezeToCap(string userId, int cap);
+  // Reconciles, then evaluates the one week planWeek picks (null: none due). decide gets that
+  // week's recorded checks; null defers without writing a row. A decision writes the final week
+  // row, its credit and the cursor together.
+  Task<Result<WeekStepResult>> EvaluateWeek(string userId,
+    Func<ProtectionSnapshot, ProtectionChange> reconcile,
+    Func<ProtectionSnapshot, ProtectionChange, DateOnly?> planWeek,
+    Func<ProtectionSnapshot, ProtectionChange, WeekCounts, WeekDecision?> decide);
+
+  // A page of user ids, in id order, after the given one.
+  Task<Result<List<string>>> ListUserIds(string? afterUserId, int limit);
 }

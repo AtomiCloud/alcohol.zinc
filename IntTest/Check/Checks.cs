@@ -4,14 +4,18 @@ using App.Modules.Habit.Data;
 using App.Modules.Penalty.Data;
 using App.Modules.Protection;
 using App.Modules.Protection.Data;
+using App.Modules.Subscription;
 using App.Modules.Vacation.Data;
 using App.StartUp.Database;
+using App.StartUp.Options;
 using App.StartUp.Registry;
 using CSharp_Result;
 using Domain.Check;
 using Domain.Entitlement;
 using Domain.Protection;
 using Domain.Subscription;
+using IntTest.Penalty;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace IntTest.Check;
@@ -31,13 +35,12 @@ public static class Checks
   {
     var repo = new CheckRepository(db, NullLogger<CheckRepository>.Instance);
     var vacations = new VacationRepository(db, NullLogger<VacationRepository>.Instance);
-    var protection = new ProtectionRepository(db, NullLogger<ProtectionRepository>.Instance);
     IStakeBinding[] bindings =
     [
       new PenaltyStakeBinding(repo, new PenaltyRepository(db, NullLogger<PenaltyRepository>.Instance)),
       .. extra
     ];
-    return new CheckService(repo, vacations, protection, FreezeCap(db, plan), bindings, Settle,
+    return new CheckService(repo, vacations, FreezeCap(db, plan), bindings, Settle,
       NullLogger<CheckService>.Instance);
   }
 
@@ -54,7 +57,27 @@ public static class Checks
   {
     var entitlement = new EntitlementService(plan, null!, new FreezePolicy(), null!);
     return new FreezeCapService(new ProtectionRepository(db, NullLogger<ProtectionRepository>.Instance),
-      new StreakRepository(db, NullLogger<StreakRepository>.Instance), entitlement);
+      new StreakRepository(db, NullLogger<StreakRepository>.Instance), entitlement, Plans);
+  }
+
+  // The plans as shipped in App/Config/settings.yaml (free/pro/ultimate, starter freezes 0/3/5).
+  public static readonly SubscriptionOption ShippedOptions = LoadShipped();
+
+  public static readonly ISubscriptionPlanProvider Plans =
+    new SubscriptionPlanProvider(new StaticOptionsMonitor<SubscriptionOption>(ShippedOptions));
+
+  private static SubscriptionOption LoadShipped()
+  {
+    var dir = new DirectoryInfo(AppContext.BaseDirectory);
+    while (dir != null && !File.Exists(Path.Combine(dir.FullName, "App", "Config", "settings.yaml")))
+      dir = dir.Parent;
+    var opt = new SubscriptionOption();
+    new ConfigurationBuilder()
+      .AddYamlFile(Path.Combine(dir!.FullName, "App", "Config", "settings.yaml"), optional: false)
+      .Build()
+      .GetSection(SubscriptionOption.Key)
+      .Bind(opt);
+    return opt;
   }
 
   // Limits no test reaches, for tests about something else.

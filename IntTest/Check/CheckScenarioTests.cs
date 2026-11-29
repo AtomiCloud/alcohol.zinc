@@ -353,7 +353,7 @@ public class CheckScenarioTests : IAsyncLifetime
     Skip.If(_conn == null, SkipReason);
     var (userId, _) = await SeedUser("UTC", freezes);
     var controller = new App.Modules.Protection.API.V1.ProtectionController(null!,
-      Checks.FreezeCap(_db, new Checks.FreezeBase(freezeBase)), null!)
+      Checks.FreezeCap(_db, new Checks.FreezeBase(freezeBase)))
     {
       ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
       {

@@ -15,7 +15,7 @@ public class FreezeCapServiceTests
     var prot = new FakeProtectionRepository(freezeBalance: balance);
     var ent = new FakeEntitlementService { FreezeCap = cap };
     var streaks = new FakeStreakRepository { MaxStreak = maxStreak };
-    return (new FreezeCapService(prot, streaks, ent), prot, ent);
+    return (new FreezeCapService(prot, streaks, ent, UnitTest.Subscription.FakePlanProvider.Default()), prot, ent);
   }
 
   [Fact]
@@ -26,7 +26,6 @@ public class FreezeCapServiceTests
     var res = await svc.Reconcile(UserId);
 
     res.Get().Should().Be(new FreezeBalance(3, 3));
-    prot.ClampFreezeToCapCalls.Should().ContainSingle().Which.Should().Be((UserId, 3));
     prot.BalanceFor(UserId).Should().Be(3);
     ent.GetFreezeCapForUserCalls.Should().ContainSingle().Which.Should().Be((UserId, 42),
       "the cap includes the user's streak bonus");
@@ -54,7 +53,6 @@ public class FreezeCapServiceTests
     var res = await svc.Reconcile(UserId);
 
     res.Get().Should().Be(new FreezeBalance(balance, cap));
-    prot.ClampFreezeToCapCalls.Should().BeEmpty();
     prot.BalanceFor(UserId).Should().Be(balance);
   }
 
@@ -69,7 +67,6 @@ public class FreezeCapServiceTests
 
     res.IsFailure().Should().BeTrue();
     res.FailureOrDefault().Should().BeSameAs(failure);
-    prot.ClampFreezeToCapCalls.Should().BeEmpty();
     prot.BalanceFor(UserId).Should().Be(10);
   }
 }

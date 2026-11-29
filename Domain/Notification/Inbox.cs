@@ -9,6 +9,7 @@ public static class InboxKinds
   public const string FriendRequestResolved = "friend_request_resolved";
   public const string FriendAccepted = "friend_accepted"; // Actor accepted your request or invite
   public const string FriendMissed = "friend_missed"; // Actor missed a habit you watch
+  public const string FreezePolicy = "freeze_policy"; // Once: your freeze balance under the starter-weekly policy
   public const string CharityDecommissioned = "charity_decommissioned"; // A charity your habits give to no longer takes donations
 }
 

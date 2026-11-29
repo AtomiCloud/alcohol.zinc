@@ -40,7 +40,8 @@ public class SubscriptionPlanProvider(IOptionsMonitor<SubscriptionOption> option
         [EntitlementKeys.SkipsMonthly] = t.SkipsMonthly,
         [EntitlementKeys.VacationWindowsYearly] = t.VacationWindowsYearly,
         [EntitlementKeys.VacationMaxDays] = t.VacationMaxDays,
-        [EntitlementKeys.FreezeBase] = t.FreezeBase
+        [EntitlementKeys.FreezeBase] = t.FreezeBase,
+        [Domain.Protection.FreezePolicies.StarterFreezesKey] = t.FreezeStarter
       },
       GracePeriodDays = opt.GracePeriodDays
     };

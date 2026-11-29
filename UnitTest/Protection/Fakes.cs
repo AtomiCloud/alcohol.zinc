@@ -180,66 +180,63 @@ public sealed class FakeVacationRepository : IVacationRepository
 //   ClampFreezeToCapCalls, RecordFreezeAwardIfAbsentCalls.
 public sealed class FakeProtectionRepository(int freezeBalance = 0) : IProtectionRepository
 {
-  private readonly Dictionary<string, int> _balances = [];
+  private readonly Dictionary<string, UserProtectionRecord> _rows = [];
 
-  // Per-user freeze pool, lazily seeded from the ctor default on first read.
-  public int BalanceFor(string userId) => _balances.TryGetValue(userId, out var b) ? b : freezeBalance;
-  public void SetBalanceFor(string userId, int balance) => _balances[userId] = balance;
+  // Snapshot inputs for the decisions the service passes in.
+  public bool Active { get; set; }
+  public Dictionary<string, Domain.Subscription.UserSubscriptionPrincipal> Subscriptions { get; } = [];
+  public string Timezone { get; set; } = "UTC";
+  public DateTime NowUtc { get; set; } = DateTime.UtcNow;
 
-  public List<(string UserId, DateOnly Date)> TryConsumeFreezeCalls { get; } = [];
   public HashSet<(string UserId, DateOnly Date)> ConsumedDates { get; } = [];
-  public List<(string UserId, int N)> IncrementFreezeCalls { get; } = [];
-  public List<(string UserId, int Cap)> ClampFreezeToCapCalls { get; } = [];
-  public List<(Guid HabitId, DateOnly WeekStart)> RecordFreezeAwardIfAbsentCalls { get; } = [];
-  public HashSet<(Guid HabitId, DateOnly WeekStart)> AwardLedger { get; } = [];
+  public List<string> ReconcileCalls { get; } = [];
 
-  public Task<Result<bool>> TryConsumeFreeze(string userId, DateOnly date)
+  private UserProtectionRecord Row(string userId) =>
+    _rows.TryGetValue(userId, out var r) ? r : new UserProtectionRecord { FreezeCurrent = freezeBalance };
+
+  public int BalanceFor(string userId) => Row(userId).FreezeCurrent;
+  public UserProtectionRecord RecordFor(string userId) => Row(userId);
+  public void SetBalanceFor(string userId, int balance) => _rows[userId] = Row(userId) with { FreezeCurrent = balance };
+
+  private ProtectionSnapshot Snapshot(string userId) => new(userId, Row(userId),
+    Subscriptions.GetValueOrDefault(userId), Timezone, Active, NowUtc);
+
+  private ProtectionChange Apply(string userId, Func<ProtectionSnapshot, ProtectionChange> reconcile)
   {
-    TryConsumeFreezeCalls.Add((userId, date));
-    // Idempotent per date: already consumed -> true, no further decrement.
-    if (ConsumedDates.Contains((userId, date)))
-      return Task.FromResult<Result<bool>>(true);
-    if (BalanceFor(userId) <= 0)
-      return Task.FromResult<Result<bool>>(false);
+    ReconcileCalls.Add(userId);
+    var change = reconcile(Snapshot(userId));
+    _rows[userId] = change.Protection;
+    return change;
+  }
+
+  public Task<Result<UserProtectionPrincipal?>> GetProtection(string userId)
+    => Task.FromResult<Result<UserProtectionPrincipal?>>(new UserProtectionPrincipal { UserId = userId, Record = Row(userId) });
+
+  public Task<Result<bool>> IsPolicyActive(string policy) => Task.FromResult<Result<bool>>(Active);
+
+  public Task<Result<FreezeBalance>> Reconcile(string userId, Func<ProtectionSnapshot, ProtectionChange> reconcile)
+  {
+    var c = Apply(userId, reconcile);
+    return Task.FromResult<Result<FreezeBalance>>(new FreezeBalance(c.Protection.FreezeCurrent, c.Cap,
+      Active ? FreezePolicies.StarterWeeklyV1 : null));
+  }
+
+  public Task<Result<bool>> TryConsumeFreeze(string userId, DateOnly date, Func<ProtectionSnapshot, ProtectionChange> reconcile)
+  {
+    Apply(userId, reconcile);
+    if (ConsumedDates.Contains((userId, date))) return Task.FromResult<Result<bool>>(true);
+    if (BalanceFor(userId) <= 0) return Task.FromResult<Result<bool>>(false);
     SetBalanceFor(userId, BalanceFor(userId) - 1);
     ConsumedDates.Add((userId, date));
     return Task.FromResult<Result<bool>>(true);
   }
 
-  public Task<Result<Unit>> IncrementFreeze(string userId, int n)
-  {
-    IncrementFreezeCalls.Add((userId, n));
-    SetBalanceFor(userId, BalanceFor(userId) + Math.Max(0, n)); // cap-blind, like the real repo
-    return Task.FromResult<Result<Unit>>(new Unit());
-  }
+  public Task<Result<WeekStepResult>> EvaluateWeek(string userId, Func<ProtectionSnapshot, ProtectionChange> reconcile,
+    Func<ProtectionSnapshot, ProtectionChange, DateOnly?> planWeek,
+    Func<ProtectionSnapshot, ProtectionChange, WeekCounts, WeekDecision?> decide)
+    => throw new NotImplementedException("weekly evaluation is covered against Postgres");
 
-  public Task<Result<Unit>> ClampFreezeToCap(string userId, int cap)
-  {
-    ClampFreezeToCapCalls.Add((userId, cap));
-    if (BalanceFor(userId) > cap) SetBalanceFor(userId, cap);
-    return Task.FromResult<Result<Unit>>(new Unit());
-  }
-
-  public Task<Result<bool>> RecordFreezeAwardIfAbsent(Guid habitId, DateOnly weekStart)
-  {
-    RecordFreezeAwardIfAbsentCalls.Add((habitId, weekStart));
-    var added = AwardLedger.Add((habitId, weekStart));
-    return Task.FromResult<Result<bool>>(added);
-  }
-
-  public Task<Result<UserProtectionPrincipal?>> GetProtection(string userId)
-    => Task.FromResult<Result<UserProtectionPrincipal?>>(new UserProtectionPrincipal
-    {
-      UserId = userId,
-      Record = new UserProtectionRecord { FreezeCurrent = BalanceFor(userId) }
-    });
-
-  public Task<Result<UserProtectionPrincipal>> UpsertProtection(string userId)
-    => Task.FromResult<Result<UserProtectionPrincipal>>(new UserProtectionPrincipal
-    {
-      UserId = userId,
-      Record = new UserProtectionRecord { FreezeCurrent = BalanceFor(userId) }
-    });
+  public Task<Result<List<string>>> ListUserIds(string? afterUserId, int limit) => throw new NotImplementedException();
 }
 
 // ---------------------------------------------------------------------------

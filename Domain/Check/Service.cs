@@ -10,7 +10,6 @@ namespace Domain.Check;
 public class CheckService(
   ICheckRepository repo,
   IVacationRepository vacationRepo,
-  IProtectionRepository protectionRepo,
   IFreezeCapService freezeCap,
   IEnumerable<IStakeBinding> bindings,
   ICheckSettlePolicy settlePolicy,
@@ -116,12 +115,9 @@ public class CheckService(
   {
     var vacations = (List<VacationPrincipal>)await vacationRepo.ListActiveForUserOnDate(userId, date);
     if (vacations.Count > 0) return CheckStatus.Vacation;
-    // Never spend above the current cap (e.g. after a downgrade). An empty balance skips the
-    // cap, which loads all of the user's executions for the streak bonus.
-    var protection = (UserProtectionPrincipal?)await protectionRepo.GetProtection(userId);
-    if (protection?.Record.FreezeCurrent > 0) _ = (FreezeBalance)await freezeCap.Reconcile(userId);
-    // Idempotent per (user, date): later checks of an already-frozen day are frozen too.
-    var frozen = (bool)await protectionRepo.TryConsumeFreeze(userId, date);
+    // Reconciles to the current cap (and grants an unclaimed starter allowance) in the same locked
+    // transaction as the spend. Idempotent per (user, date): later checks of that day are frozen too.
+    var frozen = (bool)await freezeCap.Spend(userId, date);
     return frozen ? CheckStatus.Frozen : CheckStatus.Missed;
   }
 

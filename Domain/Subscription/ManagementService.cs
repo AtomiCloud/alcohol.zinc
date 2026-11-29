@@ -146,6 +146,7 @@ public class SubscriptionManagementService(
       var flipped = await repo.Activate(rowId, tier, periodStart, periodEnd, now);
       if (!flipped.IsSuccess()) return flipped.FailureOrDefault()!;
       if (!flipped.Get()) return new SubscriptionBusyException(userId);
+      await this.GrantFreezes(userId, newPurchase: false);
       return await repo.GetByUserId(userId).Then(s => s!, Errors.MapNone);
     }
 
@@ -191,6 +192,10 @@ public class SubscriptionManagementService(
         rowId, intent.Id);
       return new SubscriptionBusyException(userId);
     }
+
+    // Only after a successful activation: an upgrade adds the unclaimed starter freezes, a new
+    // purchase also restarts weekly earning.
+    await this.GrantFreezes(userId, newPurchase: !isTierSwitch);
 
     var result = await repo.GetByUserId(userId).Then(s => s!, Errors.MapNone);
     if (result.IsSuccess())
@@ -481,6 +486,24 @@ public class SubscriptionManagementService(
     else if (cancelled.Get() > 0)
       logger.LogInformation("Cancelled {Count} unstarted vacation(s) for {UserId} after the plan ended",
         cancelled.Get(), userId);
+  }
+
+  // Best effort: the purchase stands either way; balance reads, spends and the weekly worker
+  // reconcile the same grant idempotently.
+  private async Task GrantFreezes(string userId, bool newPurchase)
+  {
+    try
+    {
+      var granted = newPurchase ? await freezeCap.OnPaidPurchase(userId) : await freezeCap.Reconcile(userId);
+      if (!granted.IsSuccess())
+        logger.LogWarning(granted.FailureOrDefault(),
+          "Freeze grant failed for {UserId} after activation; read, spend and the worker retry it", userId);
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "Freeze grant threw for {UserId} after activation; read, spend and the worker retry it",
+        userId);
+    }
   }
 
   // After a tier drop, cut banked freezes to the new cap. Best effort: the renewal stands
