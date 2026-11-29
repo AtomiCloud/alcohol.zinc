@@ -42,7 +42,7 @@ public class SubscriptionResponseTests
       }
     };
     var repo = new FakeSubscriptionRepository(row);
-    var controller = new SubscriptionController(repo, null!, null!, null!, new(), new(), new(), null!, FakePlanProvider.Default())
+    var controller = new SubscriptionController(repo, null!, null!, null!, new(), new(), new(), null!, FakePlanProvider.Default(), null!)
     {
       ControllerContext = new ControllerContext
       {

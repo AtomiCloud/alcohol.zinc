@@ -238,6 +238,19 @@ public sealed class RecordingFreezeCapService(FakeSubscriptionRepository repo) :
     if (this.Fails is not null) return Task.FromResult<Result<FreezeBalance>>(this.Fails);
     return Task.FromResult<Result<FreezeBalance>>(new FreezeBalance(0, 0));
   }
+
+  public List<(string UserId, UserSubscriptionRecord? RowAtCall)> PurchaseCalls { get; } = [];
+
+  public Task<Result<FreezeBalance>> OnPaidPurchase(string userId)
+  {
+    this.PurchaseCalls.Add((userId, repo.Row(userId)?.Record));
+    if (this.Fails is not null) return Task.FromResult<Result<FreezeBalance>>(this.Fails);
+    return Task.FromResult<Result<FreezeBalance>>(new FreezeBalance(0, 0));
+  }
+
+  public Task<Result<bool>> Spend(string userId, DateOnly date) => throw new NotImplementedException();
+  public Task<Result<FreezeRunResult>> EvaluateWeeks(string userId, int maxWeeks) => throw new NotImplementedException();
+  public Task<Result<bool>> PolicyActive() => Task.FromResult<Result<bool>>(false);
 }
 
 // Records CancelUnstarted calls with the subscription row as it was at the call.

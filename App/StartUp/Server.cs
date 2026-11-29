@@ -161,6 +161,7 @@ public class Server(
     services.AddHostedService<App.Modules.Disbursement.DisbursementHostedService>();
     services.AddHostedService<App.Modules.Subscription.SubscriptionRenewalHostedService>();
     services.AddHostedService<App.Modules.Strava.StravaWebhookHostedService>();
+    services.AddHostedService<App.Modules.Protection.FreezeWeeklyHostedService>();
 
     // Data seeding for development (lapras only)
     services.AddHostedService<DataSeederHostedService>();

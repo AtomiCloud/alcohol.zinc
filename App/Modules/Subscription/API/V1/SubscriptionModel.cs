@@ -23,7 +23,8 @@ public record PlanRes(
   int SkipsMonthly,
   int VacationWindowsYearly,
   int FreezeBase,
-  int VacationMaxDays // longest single vacation in days, both ends included
+  int VacationMaxDays, // longest single vacation in days, both ends included
+  string? FreezePolicy // "starter-weekly-v1" once active (freezeBase is then the 0/3/5 hard cap); null before
 );
 
 public record SubscriptionRes(

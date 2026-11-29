@@ -1000,14 +1000,78 @@ namespace App.Migrations
                     b.ToTable("FreezeConsumptions");
                 });
 
+            modelBuilder.Entity("App.Modules.Protection.Data.PolicyActivationData", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("ActivatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("PolicyActivations");
+                });
+
+            modelBuilder.Entity("App.Modules.Protection.Data.UserFreezeWeekAwardData", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Amount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("EvaluatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte>("Outcome")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Timezone")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateOnly>("WeekStart")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "WeekStart")
+                        .IsUnique();
+
+                    b.ToTable("UserFreezeWeekAwards", t =>
+                        {
+                            t.HasCheckConstraint("CK_UserFreezeWeekAwards_Amount", "\"Amount\" IN (0, 1)");
+                        });
+                });
+
             modelBuilder.Entity("App.Modules.Protection.Data.UserProtectionData", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateOnly?>("EarningStartsOn")
+                        .HasColumnType("date");
+
                     b.Property<int>("FreezeCurrent")
                         .HasColumnType("integer");
+
+                    b.Property<DateOnly?>("LastEvaluatedWeek")
+                        .HasColumnType("date");
+
+                    b.Property<int>("StarterAllowanceClaimed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -1018,9 +1082,15 @@ namespace App.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("UserId")
+                        .IsUnique();
 
-                    b.ToTable("UserProtections");
+                    b.ToTable("UserProtections", t =>
+                        {
+                            t.HasCheckConstraint("CK_UserProtections_FreezeCurrent_NonNegative", "\"FreezeCurrent\" >= 0");
+
+                            t.HasCheckConstraint("CK_UserProtections_StarterAllowanceClaimed", "\"StarterAllowanceClaimed\" IN (0, 3, 5)");
+                        });
                 });
 
             modelBuilder.Entity("App.Modules.Routine.Data.RoutineData", b =>
@@ -1642,6 +1712,17 @@ namespace App.Migrations
                 });
 
             modelBuilder.Entity("App.Modules.Protection.Data.FreezeConsumptionData", b =>
+                {
+                    b.HasOne("App.Modules.Users.Data.UserData", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("App.Modules.Protection.Data.UserFreezeWeekAwardData", b =>
                 {
                     b.HasOne("App.Modules.Users.Data.UserData", "User")
                         .WithMany()

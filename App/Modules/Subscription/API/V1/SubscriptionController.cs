@@ -26,7 +26,8 @@ public class SubscriptionController(
   ChangeTierReqValidator changeTierValidator,
   WebHandoffReqValidator webHandoffValidator,
   Microsoft.Extensions.Options.IOptionsMonitor<SubscriptionOption> subscriptionOptions,
-  ISubscriptionPlanProvider plans
+  ISubscriptionPlanProvider plans,
+  Domain.Protection.IFreezeCapService freezes
 ) : AtomiControllerBase(authHelper)
 {
   // Public plan catalog for the pricing page — the single source of truth for
@@ -35,9 +36,12 @@ public class SubscriptionController(
   // routing precedence.
   [AllowAnonymous, HttpGet("plans")]
   [ResponseCache(Duration = 300, Location = ResponseCacheLocation.Any)]
-  public ActionResult<List<PlanRes>> Plans()
+  public async Task<ActionResult<List<PlanRes>>> Plans()
   {
-    return this.Ok(subscriptionOptions.CurrentValue.ToPlansRes());
+    var result = await freezes.PolicyActive()
+      .Then(active => subscriptionOptions.CurrentValue.ToPlansRes(
+        active ? Domain.Protection.FreezePolicies.StarterWeeklyV1 : null), Errors.MapNone);
+    return this.ReturnResult(result);
   }
 
   // Which subscription CTA the app may show for this platform + storefront.

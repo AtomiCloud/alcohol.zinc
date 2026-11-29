@@ -12,7 +12,14 @@ Confirmed Rules
 - Skip time window: today-only in user’s local day; must be manually triggered.
 - Freeze semantics: single user-level freeze day applies to ALL scheduled habits for that date. No login required.
 - Vacation allowance: X per year means number of windows/periods (not days), tier-controlled.
-- Weekly earn rule: per-habit perfect-week awards +1 freeze day to the user-level pool, capped by ComputeFreezeMax.
+- Freeze policy starter-weekly-v1 (ClickUp z91464t5z4), active once the PolicyActivations row `starter-weekly-v1` exists:
+  - Hard caps Free/Pro/Ultimate 0/3/5 (`FreezeStarter`, plan key `ent.freeze.starter`). No streak bonus, no refill.
+  - Lifetime starter allowance with a high-water mark (`StarterAllowanceClaimed`, 0/3/5): a first Pro grant gives 3, a later first Ultimate adds only the unclaimed 2. A lapse cuts the balance to 0 for good; buying again never re-grants.
+  - Earn 1 freeze per perfect Sunday–Saturday week per account (not per habit): at least one Done, every other recorded check Done or Vacation, deleted and disabled habits included. Skip, Frozen or Missed fail the week; Pending defers it; an empty or vacation-only week earns nothing.
+  - Earning starts at the next full Sunday after the first paid grant or a new purchase (`EarningStartsOn`); earlier weeks never count.
+  - At cap the week is recorded with 0 (no add-then-clamp), so a later spend can't cash it in.
+  - Existing balances are reconciled once on the first V2 read, spend, purchase or worker pass, with one inbox notice (`freeze_policy`, dedupe `freeze-policy-v1:{userId}`).
+- Before activation (bridge release) the legacy rule stays: cap = ent.freeze.base + streak bonus, nothing granted or earned. The old per-habit weekly award is removed.
 - Stakes: Skips, Frozen, and Vacation outcomes do not incur penalties; only Failed outcomes do.
 
 Entitlements (Lagos)
@@ -38,7 +45,9 @@ Domain Model Additions (Mapper rules honored)
 - Freeze days (user-level)
   - Domain: UserProtectionRecord(FreezeCurrent), UserProtectionPrincipal(UserId, Record).
   - Data: UserProtectionData(UserId PK, FreezeCurrent, UpdatedAt).
-  - Ledger: FreezeAwardData(HabitId, WeekStart, AwardedAt) with unique(HabitId, WeekStart) to prevent double awards.
+  - Data: UserProtectionData also holds StarterAllowanceClaimed (0/3/5), EarningStartsOn and LastEvaluatedWeek; unique(UserId), FreezeCurrent >= 0.
+  - Weekly ledger: UserFreezeWeekAwardData(UserId, WeekStart, Timezone, EvaluatedAtUtc, Amount 0/1, Outcome Earned/AtCap/NotPerfect/Ineligible), unique(UserId, WeekStart). The legacy FreezeAwardData table is kept for history and no longer written.
+  - Activation marker: PolicyActivationData(Key, ActivatedAtUtc), read inside each locked transaction, never cached.
   - Consumption log: FreezeConsumptionData(UserId, Date, ConsumedAt) with unique(UserId, Date) to ensure exactly-once for a day.
   - Mappers as per conventions.
 
@@ -86,22 +95,23 @@ Inputs: date (UTC-independent DateOnly), system batch scope. Execution windows r
 
 Weekly Freeze Award (background job)
 
-- At user-local end of week (Sunday→Saturday boundaries, same logic as existing StreakCalculator), for each habit H:
-  - Perfect-week criterion: all scheduled days in week are Completed (Skipped/Frozen/Vacation do not count as success).
-  - If met and not already awarded for H/weekStart, award +1 to UserProtectionData.FreezeCurrent (capped by ComputeFreezeMax) and write FreezeAwardData(H, weekStart).
+- FreezeWeeklyHostedService runs hourly (first tick 2 minutes after start). It pages all users 200 at a time and evaluates up to 4 ended weeks per user, oldest first; the rest wait for the next tick. It does nothing before activation.
+- Each user operation (read, spend, purchase grant, weekly step) runs in one transaction under the user's advisory lock (UserLock), taken before any row is read. The weekly step reconciles, writes the final week row, adds 1 only when below the cap, and moves the cursor together.
+- A week is final only once the user's current timezone says it ended, every recorded check deadline + CheckWindow.Grace has passed, and nothing is Pending.
+- POST /api/v1/Protection/award-weekly (admin) runs the same per-user evaluation; Awards is the number of freezes credited.
 
 Upgrade/Downgrade Behavior
 
 - Habits per tier: block new creations beyond ent.habits.max; existing habits remain unchanged.
 - Skips per month: apply new allowance forward; no retroactive changes. Deleting a habit does not refund skips already used in the user-wide monthly bucket.
 - Vacation windows: existing windows remain; new windows must respect current annual allowance.
-- Freeze cap changes: on downgrade, immediately truncate the user-level freeze balance to the new cap (ClampFreezeToCap); continue to clamp on award/consumption.
+- Freeze cap changes: on downgrade or lapse, the balance is cut to the new cap the next time it is reconciled (read, spend, worker); the cut is permanent.
 
 Data/Repository Additions (summary)
 
 - Habit repository: CountHabitsForUser; CountUserSkipsForMonth; InsertSkip; GetActiveHabitVersions(userId, date); GetActiveHabitVersionsByIds(ids, date).
 - Vacation repository: Create/Update/Delete/Search/ListActiveForUserOnDate.
-- Protection repository: Get/Upsert protection; TryConsumeFreeze(userId, date) for atomic ledger + decrement; IncrementFreeze; ClampFreezeToCap (downgrades); award ledger; GetUserMaxStreakAcrossHabits.
+- Protection repository: GetProtection; IsPolicyActive; Reconcile, TryConsumeFreeze and EvaluateWeek, each one locked transaction that applies a decision from FreezeCapService/StarterWeeklyRules; ListUserIds for the worker.
 
 API/DTO/Mapper Conventions
 

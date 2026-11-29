@@ -267,6 +267,8 @@ Strava:
 #   free: 2 habits, 3 skips/mo, no vacation mode, no freezes (not even streak bonuses)
 #   pro $4.99: 10 habits, 5 skips/mo, 2 vacations/yr of up to 14 days each, freeze base 14
 #   ultimate $7.99: unlimited habits, 10 skips/mo, 5 vacations/yr of up to 30 days each, freeze base 30
+# Freezes: FreezeBase (+ streak bonus) is the legacy cap; once starter-weekly-v1 is activated,
+# FreezeStarter (0/3/5) is the hard cap and the one-time starter allowance.
 # A vacation counts in the year it starts. VacationMaxDays counts both its first and last day.
 Subscription:
   RenewalEnabled: false
@@ -280,6 +282,7 @@ Subscription:
       VacationWindowsYearly: 0
       VacationMaxDays: 0
       FreezeBase: 0
+      FreezeStarter: 0
     pro:
       PriceCents: 499
       Currency: USD
@@ -288,6 +291,7 @@ Subscription:
       VacationWindowsYearly: 2
       VacationMaxDays: 14
       FreezeBase: 14
+      FreezeStarter: 3
     ultimate:
       PriceCents: 799
       Currency: USD
@@ -296,3 +300,4 @@ Subscription:
       VacationWindowsYearly: 5
       VacationMaxDays: 30
       FreezeBase: 30
+      FreezeStarter: 5

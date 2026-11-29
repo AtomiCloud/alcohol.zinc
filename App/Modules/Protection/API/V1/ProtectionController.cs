@@ -17,19 +17,20 @@ namespace App.Modules.Protection.API.V1;
 [Route("api/v{version:apiVersion}/[controller]")]
 public class ProtectionController(
   IAuthHelper authHelper,
-  IFreezeCapService freezeCapService,
-  Domain.Protection.IProtectionAwardService protectionAwardService
+  IFreezeCapService freezeCapService
 ) : AtomiControllerBase(authHelper)
 {
-  public record ProtectionBalanceRes(string UserId, int Balance, int Cap);
+  // FreezePolicy is "starter-weekly-v1" once that policy is active, null before.
+  public record ProtectionBalanceRes(string UserId, int Balance, int Cap, string? FreezePolicy = null);
 
-  // Reading the balance cuts it to the current cap first, so Balance is never above Cap.
+  // Reading the balance reconciles it first (cut to the cap, unclaimed starter freezes granted),
+  // so Balance is never above Cap.
   [Authorize, HttpGet("{userId}")]
   public async Task<ActionResult<ProtectionBalanceRes>> GetBalance(string userId)
   {
     var result = await this.GuardAsync(userId)
       .ThenAwait(_ => freezeCapService.Reconcile(userId))
-      .Then(b => new ProtectionBalanceRes(userId, b.Balance, b.Cap), Errors.MapNone);
+      .Then(b => new ProtectionBalanceRes(userId, b.Balance, b.Cap, b.Policy), Errors.MapNone);
 
     return this.ReturnResult(result);
   }
@@ -37,13 +38,14 @@ public class ProtectionController(
   public record AwardWeeklyReq(string UserId);
   public record AwardWeeklyRes(string UserId, int Awards);
 
-  // Event-driven trigger: external system can POST to award weekly freezes for a user
+  // Admin trigger, kept for compatibility: runs the same bounded per-user evaluation as the
+  // hourly worker. Awards is the number of freezes actually credited.
   [Authorize(Policy = AuthPolicies.OnlyAdmin), HttpPost("award-weekly")]
   public async Task<ActionResult<AwardWeeklyRes>> AwardWeekly([FromBody] AwardWeeklyReq req)
   {
     var result = await this.GuardAsync(req.UserId)
-      .ThenAwait(_ => protectionAwardService.AwardWeeklyFreezesForUser(req.UserId))
-      .Then(total => new AwardWeeklyRes(req.UserId, total), Errors.MapNone);
+      .ThenAwait(_ => freezeCapService.EvaluateWeeks(req.UserId, FreezeWeeklyHostedService.WeeksPerTick))
+      .Then(r => new AwardWeeklyRes(req.UserId, r.Credited), Errors.MapNone);
 
     return this.ReturnResult(result);
   }

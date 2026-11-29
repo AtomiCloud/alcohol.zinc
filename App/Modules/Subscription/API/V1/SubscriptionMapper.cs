@@ -7,7 +7,8 @@ public static class SubscriptionMapper
 {
   // Public plan catalog, cheapest first. The int.MaxValue sentinel is exposed
   // as an unlimited flag so no client ever renders 2147483647.
-  public static List<PlanRes> ToPlansRes(this SubscriptionOption opt)
+  // freezePolicy is the active freeze policy: under starter-weekly-v1 freezeBase reports its hard cap.
+  public static List<PlanRes> ToPlansRes(this SubscriptionOption opt, string? freezePolicy = null)
   {
     return opt.Tiers
       .OrderBy(t => t.Value.PriceCents)
@@ -19,8 +20,9 @@ public static class SubscriptionMapper
         t.Value.HabitsMax == int.MaxValue,
         t.Value.SkipsMonthly,
         t.Value.VacationWindowsYearly,
-        t.Value.FreezeBase,
-        t.Value.VacationMaxDays))
+        freezePolicy == null ? t.Value.FreezeBase : t.Value.FreezeStarter,
+        t.Value.VacationMaxDays,
+        freezePolicy))
       .ToList();
   }
 

@@ -157,21 +157,7 @@ public class PlanLimitTests : IAsyncLifetime
 
   // ---- harness ----
 
-  private static readonly SubscriptionOption Shipped = LoadShipped();
-
-  private static SubscriptionOption LoadShipped()
-  {
-    var dir = new DirectoryInfo(AppContext.BaseDirectory);
-    while (dir != null && !File.Exists(Path.Combine(dir.FullName, "App", "Config", "settings.yaml")))
-      dir = dir.Parent;
-    var opt = new SubscriptionOption();
-    new ConfigurationBuilder()
-      .AddYamlFile(Path.Combine(dir!.FullName, "App", "Config", "settings.yaml"), optional: false)
-      .Build()
-      .GetSection(SubscriptionOption.Key)
-      .Bind(opt);
-    return opt;
-  }
+  private static readonly SubscriptionOption Shipped = Checks.ShippedOptions;
 
   private SubscriptionService Plans() => new(
     new SubscriptionRepository(_db, NullLogger<SubscriptionRepository>.Instance),

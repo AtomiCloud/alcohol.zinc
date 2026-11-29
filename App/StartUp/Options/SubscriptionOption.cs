@@ -36,4 +36,7 @@ public class SubscriptionTierOption
   [Range(0, int.MaxValue)] public int VacationMaxDays { get; set; }
 
   [Range(0, int.MaxValue)] public int FreezeBase { get; set; }
+
+  // starter-weekly-v1: the hard freeze cap, which is also the one-time starter allowance (0, 3 or 5).
+  [Range(0, 5)] public int FreezeStarter { get; set; }
 }
