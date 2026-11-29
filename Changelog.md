@@ -1,3 +1,10 @@
+## [1.51.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.50.0...v1.51.0) (2026-11-29)
+
+
+### ✨ Features ✨
+
+* activate freeze policy starter-weekly-v1 ([870fd08](https://github.com/AtomiCloud/alcohol.zinc/commit/870fd08d818d48e30cfd6bb0020901d3b2923dce))
+
 ## [1.50.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.49.0...v1.50.0) (2026-11-29)
 
 
