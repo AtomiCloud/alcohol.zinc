@@ -1,3 +1,10 @@
+## [1.50.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.49.0...v1.50.0) (2026-11-29)
+
+
+### ✨ Features ✨
+
+* freeze option B bridge (starter allowance, weekly earning, no activation) ([1d12874](https://github.com/AtomiCloud/alcohol.zinc/commit/1d12874a8667176376e3c505358bed10bf5565b1))
+
 ## [1.49.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.48.1...v1.49.0) (2026-11-27)
 
 
