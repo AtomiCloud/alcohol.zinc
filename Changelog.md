@@ -1,3 +1,10 @@
+## [1.52.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.51.0...v1.52.0) (2026-11-29)
+
+
+### ✨ Features ✨
+
+* circle progress today and perfect week for the Today screen ([11a1ab6](https://github.com/AtomiCloud/alcohol.zinc/commit/11a1ab6d5e8912f84b2c0c91e5b30d230a09f004))
+
 ## [1.51.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.50.0...v1.51.0) (2026-11-29)
 
 
