@@ -27,6 +27,10 @@ public interface IProtectionRepository
     Func<ProtectionSnapshot, ProtectionChange, DateOnly?> planWeek,
     Func<ProtectionSnapshot, ProtectionChange, WeekCounts, WeekDecision?> decide);
 
+  // The user's recorded checks per local date and status in [from, to], deleted habits included
+  // (the same checks the weekly evaluation counts). Read-only.
+  Task<Result<List<DayStatusCount>>> CountDays(string userId, DateOnly from, DateOnly to);
+
   // A page of user ids, in id order, after the given one.
   Task<Result<List<string>>> ListUserIds(string? afterUserId, int limit);
 }

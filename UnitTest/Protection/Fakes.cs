@@ -237,6 +237,9 @@ public sealed class FakeProtectionRepository(int freezeBalance = 0) : IProtectio
     => throw new NotImplementedException("weekly evaluation is covered against Postgres");
 
   public Task<Result<List<string>>> ListUserIds(string? afterUserId, int limit) => throw new NotImplementedException();
+
+  public Task<Result<List<DayStatusCount>>> CountDays(string userId, DateOnly from, DateOnly to) =>
+    throw new NotImplementedException();
 }
 
 // ---------------------------------------------------------------------------

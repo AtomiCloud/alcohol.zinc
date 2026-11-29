@@ -94,6 +94,24 @@ public class ProtectionRepository(MainDbContext db, ILogger<ProtectionRepository
       return (Result<WeekStepResult>)new WeekStepResult(WeekStep.Recorded, week, decision.Outcome, decision.Amount);
     });
 
+  public async Task<Result<List<DayStatusCount>>> CountDays(string userId, DateOnly from, DateOnly to)
+  {
+    try
+    {
+      var rows = await db.HabitChecks.AsNoTracking()
+        .Where(c => c.Habit!.UserId == userId && c.LocalDate >= from && c.LocalDate <= to)
+        .GroupBy(c => new { c.LocalDate, c.Status })
+        .Select(g => new { g.Key.LocalDate, g.Key.Status, Count = g.Count() })
+        .ToListAsync();
+      return rows.Select(r => new DayStatusCount(r.LocalDate, r.Status.ToDomain(), r.Count)).ToList();
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "CountDays failed for UserId={UserId}", userId);
+      throw;
+    }
+  }
+
   public async Task<Result<List<string>>> ListUserIds(string? afterUserId, int limit)
   {
     try

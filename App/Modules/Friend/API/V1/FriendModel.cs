@@ -29,3 +29,8 @@ public record FriendRequestsRes(List<FriendRequestRes> Incoming, List<FriendRequ
 
 // The app builds the link: lazytax.club/f/{Code}. It never expires.
 public record FriendInviteRes(string Code);
+
+// GET Friend/{userId}/today: the caller first, then each friend. Counts only, for that person's own
+// local today (Date). Scheduled leaves out skipped and vacation checks.
+public record CircleProgressRes(string UserId, string Username, bool IsSelf, string Date, int DoneCount,
+  int ScheduledCount);
