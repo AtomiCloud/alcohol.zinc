@@ -6,6 +6,7 @@ using App.Modules.Habit.Data;
 using App.Modules.Protection;
 using App.Modules.Protection.API.V1;
 using App.Modules.Protection.Data;
+using App.Modules.Subscription;
 using App.Modules.Subscription.API.V1;
 using App.Modules.Subscription.Data;
 using App.Modules.Users.Data;
@@ -158,7 +159,7 @@ public class FreezeStarterWeeklyTests : IAsyncLifetime
     return await c.InboxNotifications.CountAsync(x => x.UserId == userId && x.DedupeKey == $"freeze-policy-v1:{userId}");
   }
 
-  private static ProtectionController Controller(IFreezeCapService svc, string userId) => new(null!, svc)
+  private static ProtectionController Controller(IFreezeCapService svc, string userId) => new(null!, svc, null!)
   {
     ControllerContext = new ControllerContext
     {
@@ -573,6 +574,95 @@ public class FreezeStarterWeeklyTests : IAsyncLifetime
     (await Read()).Should().Be(new ProtectionController.ProtectionBalanceRes(userId, 4, 5, "starter-weekly-v1"));
     (await Read()).Balance.Should().Be(4);
     (await Notices(userId)).Should().Be(1);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Perfect week (Today screen): same rule as the weekly job
+  // ---------------------------------------------------------------------------
+
+  private PerfectWeekService PerfectWeek()
+  {
+    var db = Ctx();
+    return new PerfectWeekService(new ProtectionRepository(db, NullLogger<ProtectionRepository>.Instance),
+      new CheckRepository(db, NullLogger<CheckRepository>.Instance),
+      new ConfigurationRepository(db, NullLogger<ConfigurationRepository>.Instance),
+      new SubscriptionService(new SubscriptionRepository(db, NullLogger<SubscriptionRepository>.Instance), Checks.Plans),
+      Svc());
+  }
+
+  // Wednesday 25 Nov 2026, noon UTC: the week is Sun 22 – Sat 28.
+  private static readonly DateTime Wednesday = new(2026, 11, 25, 12, 0, 0, DateTimeKind.Utc);
+  private static readonly DateOnly Sunday22 = new(2026, 11, 22);
+
+  [SkippableFact]
+  public async Task PerfectWeek_DoneVacationThenOpenToday_IsPendingWithRestAfter()
+  {
+    Skip.If(_conn == null, SkipReason);
+    await Activate();
+    var userId = await SeedUser("pro", freezes: 1, claimed: 3, earning: new DateOnly(2026, 11, 15));
+    await SeedWeek(await SeedHabit(userId), Sunday22, Done, Vacation, Done, HabitCheckStatusData.Pending);
+
+    var w = (await PerfectWeek().Get(userId, Wednesday)).Get();
+
+    w.WeekStart.Should().Be(Sunday22);
+    w.Today.Should().Be(new DateOnly(2026, 11, 25));
+    w.Days.Select(d => d.State).Should().Equal(PerfectDayState.Perfect, PerfectDayState.Perfect,
+      PerfectDayState.Perfect, PerfectDayState.Pending, PerfectDayState.Rest, PerfectDayState.Rest,
+      PerfectDayState.Rest);
+    w.Week.Should().Be(PerfectDayState.Pending);
+    w.Eligible.Should().BeTrue();
+    w.EarnsThisWeek.Should().BeTrue();
+    w.Balance.Should().Be(new FreezeBalance(1, 3, FreezePolicies.StarterWeeklyV1));
+  }
+
+  // A miss on a deleted habit already fails the week, even while today is still open.
+  [SkippableFact]
+  public async Task PerfectWeek_DeletedHabitMiss_FailsWeekWhileTodayOpen()
+  {
+    Skip.If(_conn == null, SkipReason);
+    await Activate();
+    var userId = await SeedUser("pro", freezes: 0, claimed: 3, earning: new DateOnly(2026, 11, 15));
+    await SeedWeek(await SeedHabit(userId), Sunday22, Done, Done, Done, HabitCheckStatusData.Pending);
+    await SeedWeek(await SeedHabit(userId, deleted: true), Sunday22, Done, HabitCheckStatusData.Missed);
+
+    var w = (await PerfectWeek().Get(userId, Wednesday)).Get();
+
+    w.Days[1].State.Should().Be(PerfectDayState.NotPerfect);
+    w.Days[3].State.Should().Be(PerfectDayState.Pending);
+    w.Week.Should().Be(PerfectDayState.NotPerfect);
+  }
+
+  // Vacation-only days look fine one by one, but a week without a Done earns nothing.
+  [SkippableFact]
+  public async Task PerfectWeek_VacationOnlyFinishedWeek_IsNotPerfect()
+  {
+    Skip.If(_conn == null, SkipReason);
+    await Activate();
+    var userId = await SeedUser("pro", freezes: 0, claimed: 3, earning: new DateOnly(2026, 11, 15));
+    await SeedWeek(await SeedHabit(userId), Sunday22, Vacation, Vacation);
+
+    var w = (await PerfectWeek().Get(userId, new DateTime(2026, 11, 28, 23, 0, 0, DateTimeKind.Utc))).Get();
+
+    w.Days[0].State.Should().Be(PerfectDayState.Perfect);
+    w.Week.Should().Be(PerfectDayState.NotPerfect);
+  }
+
+  // Free users see the week but can't earn; a paid user whose earning starts next week can't either.
+  [SkippableTheory]
+  [InlineData("free", false, false)]
+  [InlineData("pro", true, false)]
+  public async Task PerfectWeek_EligibilityAndEarningStart(string tier, bool eligible, bool earns)
+  {
+    Skip.If(_conn == null, SkipReason);
+    await Activate();
+    var userId = await SeedUser(tier, freezes: 0, claimed: tier == "pro" ? 3 : 0,
+      earning: tier == "pro" ? new DateOnly(2026, 11, 29) : null);
+
+    var w = (await PerfectWeek().Get(userId, Wednesday)).Get();
+
+    w.Eligible.Should().Be(eligible);
+    w.EarnsThisWeek.Should().Be(earns);
+    w.Days.Should().OnlyContain(d => d.State == PerfectDayState.Rest);
   }
 
   // Bridge release: without the marker everything stays legacy (base cap, no grant, no earning).

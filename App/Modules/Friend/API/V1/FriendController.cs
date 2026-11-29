@@ -43,6 +43,17 @@ public class FriendController(
     return this.ReturnResult(result);
   }
 
+  // The Today screen's "Your circle today": done and scheduled counts only, never habit names or stakes.
+  [Authorize, HttpGet("{userId}/today")]
+  public async Task<ActionResult<List<CircleProgressRes>>> CircleToday(string userId)
+  {
+    var result = await this.GuardAsync(userId)
+      .ThenAwait(_ => service.ListCircleToday(userId, DateTime.UtcNow))
+      .Then(xs => xs.Select(x => x.ToRes()).ToList(), Errors.MapNone);
+
+    return this.ReturnResult(result);
+  }
+
   [Authorize, HttpDelete("{userId}/{friendUserId}")]
   public async Task<ActionResult> Remove(string userId, string friendUserId)
   {

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using CSharp_Result;
+using Domain.Check;
 using Domain.Exceptions;
 using Domain.Notification;
 using Microsoft.Extensions.Logging;
@@ -98,6 +99,26 @@ public class FriendService(
   }
 
   public Task<Result<List<FriendshipPrincipal>>> ListFriends(string userId) => repo.ListFriends(userId);
+
+  public async Task<Result<List<CircleProgress>>> ListCircleToday(string userId, DateTime nowUtc)
+  {
+    var members = await repo.ListCircle(userId);
+    if (members.IsFailure()) return members.FailureOrDefault();
+    var todays = members.Get().ToDictionary(m => m.User.UserId,
+      m => CheckWindow.LocalDate(nowUtc, CheckWindow.Resolve(m.Timezone)));
+    if (todays.Count == 0) return new List<CircleProgress>();
+
+    var counts = await repo.CountChecks([.. todays.Keys], todays.Values.Min(), todays.Values.Max());
+    if (counts.IsFailure()) return counts.FailureOrDefault();
+    var mine = counts.Get().Where(c => c.Date == todays[c.UserId]).ToLookup(c => c.UserId);
+    return members.Get().Select(m =>
+    {
+      var c = mine[m.User.UserId].ToList();
+      return new CircleProgress(m.User, m.User.UserId == userId, todays[m.User.UserId],
+        c.Where(x => x.Status == CheckStatus.Done).Sum(x => x.Count),
+        c.Where(x => x.Status is not (CheckStatus.Skipped or CheckStatus.Vacation)).Sum(x => x.Count));
+    }).ToList();
+  }
 
   public async Task<Result<Unit?>> Remove(string userId, string friendUserId)
   {

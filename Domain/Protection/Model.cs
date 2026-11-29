@@ -1,3 +1,5 @@
+using CSharp_Result;
+using Domain.Check;
 using Domain.Subscription;
 
 namespace Domain.Protection;
@@ -74,3 +76,27 @@ public record WeekStepResult(WeekStep Step, DateOnly? WeekStart = null, FreezeWe
 
 // One user's pass: freezes credited, final weeks recorded, and whether weeks are left for later.
 public record FreezeRunResult(int Credited, int WeeksRecorded, bool Deferred, bool BacklogLeft);
+
+// How a day of the user's current week counts toward the perfect-week freeze (StarterWeeklyRules).
+public enum PerfectDayState
+{
+  Rest,       // no check that day and none still to come
+  Pending,    // a check is still open, or a scheduled day hasn't happened yet
+  Perfect,    // every check Done or Vacation
+  NotPerfect  // a Skip, Freeze or Miss: the week can no longer earn
+}
+
+// The user's recorded checks of one local date with one status.
+public record DayStatusCount(DateOnly Date, CheckStatus Status, int Count);
+
+public record PerfectWeekDay(DateOnly Date, PerfectDayState State);
+
+// The caller's current Sunday–Saturday week. Eligible: a paid plan, so a perfect week can earn.
+// EarnsThisWeek: starter-weekly-v1 is active and this week is on or after the user's earning start.
+public record PerfectWeek(DateOnly WeekStart, DateOnly Today, List<PerfectWeekDay> Days, PerfectDayState Week,
+  bool Eligible, bool EarnsThisWeek, FreezeBalance Balance);
+
+public interface IPerfectWeekService
+{
+  Task<Result<PerfectWeek>> Get(string userId, DateTime nowUtc);
+}

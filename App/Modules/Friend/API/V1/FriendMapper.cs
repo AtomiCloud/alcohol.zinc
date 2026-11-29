@@ -19,4 +19,7 @@ public static class FriendMapper
     new(r.Id, r.Status.ToString().ToLowerInvariant(), r.CreatedAtUtc, r.ResolvedAtUtc);
 
   public static FriendInviteRes ToRes(this FriendInvitePrincipal i) => new(i.Code);
+
+  public static CircleProgressRes ToRes(this CircleProgress p) =>
+    new(p.User.UserId, p.User.Username, p.IsSelf, p.Date.ToString("yyyy-MM-dd"), p.Done, p.Scheduled);
 }

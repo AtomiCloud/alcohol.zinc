@@ -17,7 +17,8 @@ namespace App.Modules.Protection.API.V1;
 [Route("api/v{version:apiVersion}/[controller]")]
 public class ProtectionController(
   IAuthHelper authHelper,
-  IFreezeCapService freezeCapService
+  IFreezeCapService freezeCapService,
+  IPerfectWeekService perfectWeekService
 ) : AtomiControllerBase(authHelper)
 {
   // FreezePolicy is "starter-weekly-v1" once that policy is active, null before.
@@ -31,6 +32,34 @@ public class ProtectionController(
     var result = await this.GuardAsync(userId)
       .ThenAwait(_ => freezeCapService.Reconcile(userId))
       .Then(b => new ProtectionBalanceRes(userId, b.Balance, b.Cap, b.Policy), Errors.MapNone);
+
+    return this.ReturnResult(result);
+  }
+
+  // Day and Week: "perfect" | "not_perfect" | "pending" | "rest". Week never says "rest".
+  public record PerfectWeekDayRes(string Date, string DayOfWeek, string State);
+
+  public record PerfectWeekRes(string UserId, string WeekStart, string Today, List<PerfectWeekDayRes> Days,
+    string Week, bool Eligible, bool EarnsThisWeek, int Balance, int Cap, string? FreezePolicy);
+
+  private static string State(PerfectDayState s) => s switch
+  {
+    PerfectDayState.Perfect => "perfect",
+    PerfectDayState.NotPerfect => "not_perfect",
+    PerfectDayState.Pending => "pending",
+    _ => "rest"
+  };
+
+  // The caller's current Sunday–Saturday week, judged by the same rule as the weekly freeze job.
+  [Authorize, HttpGet("{userId}/perfect-week")]
+  public async Task<ActionResult<PerfectWeekRes>> GetPerfectWeek(string userId)
+  {
+    var result = await this.GuardAsync(userId)
+      .ThenAwait(_ => perfectWeekService.Get(userId, DateTime.UtcNow))
+      .Then(w => new PerfectWeekRes(userId, w.WeekStart.ToString("yyyy-MM-dd"), w.Today.ToString("yyyy-MM-dd"),
+        w.Days.Select(d => new PerfectWeekDayRes(d.Date.ToString("yyyy-MM-dd"), d.Date.DayOfWeek.ToString(),
+          State(d.State))).ToList(),
+        State(w.Week), w.Eligible, w.EarnsThisWeek, w.Balance.Balance, w.Balance.Cap, w.Balance.Policy), Errors.MapNone);
 
     return this.ReturnResult(result);
   }

@@ -1,3 +1,4 @@
+using App.Modules.Check.Data;
 using App.StartUp.Database;
 using CSharp_Result;
 using Domain.Exceptions;
@@ -251,6 +252,48 @@ public class FriendRepository(MainDbContext db, ILogger<FriendRepository> logger
     catch (Exception e)
     {
       logger.LogError(e, "ListFriends failed for UserId={UserId}", userId);
+      throw;
+    }
+  }
+
+  public async Task<Result<List<CircleMember>>> ListCircle(string userId)
+  {
+    try
+    {
+      var self = await db.Users.AsNoTracking().Where(u => u.Id == userId)
+        .Select(u => new CircleMember(new FriendUser(u.Id, u.Username),
+          db.Configurations.Where(c => c.UserId == u.Id).Select(c => c.Timezone).FirstOrDefault()))
+        .ToListAsync();
+      var friends = await db.Friendships.AsNoTracking()
+        .Where(x => x.UserId == userId)
+        .OrderBy(x => x.FriendUser!.Username.ToLower()).ThenBy(x => x.FriendUserId)
+        .Select(x => new CircleMember(new FriendUser(x.FriendUserId, x.FriendUser!.Username),
+          db.Configurations.Where(c => c.UserId == x.FriendUserId).Select(c => c.Timezone).FirstOrDefault()))
+        .ToListAsync();
+      return self.Concat(friends).ToList();
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "ListCircle failed for UserId={UserId}", userId);
+      throw;
+    }
+  }
+
+  public async Task<Result<List<CircleCheckCount>>> CountChecks(List<string> userIds, DateOnly from, DateOnly to)
+  {
+    try
+    {
+      var rows = await db.HabitChecks.AsNoTracking()
+        .Where(c => userIds.Contains(c.Habit!.UserId) && c.Habit.DeletedAt == null &&
+                    c.LocalDate >= from && c.LocalDate <= to)
+        .GroupBy(c => new { c.Habit!.UserId, c.LocalDate, c.Status })
+        .Select(g => new { g.Key.UserId, g.Key.LocalDate, g.Key.Status, Count = g.Count() })
+        .ToListAsync();
+      return rows.Select(r => new CircleCheckCount(r.UserId, r.LocalDate, r.Status.ToDomain(), r.Count)).ToList();
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "CountChecks failed for {Count} users", userIds.Count);
       throw;
     }
   }

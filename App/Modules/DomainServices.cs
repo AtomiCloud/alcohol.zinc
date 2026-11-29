@@ -162,6 +162,8 @@ public static class DomainServices
       .AutoTrace<IFreezePolicy>();
     s.AddScoped<IFreezeCapService, FreezeCapService>()
       .AutoTrace<IFreezeCapService>();
+    s.AddScoped<IPerfectWeekService, PerfectWeekService>()
+      .AutoTrace<IPerfectWeekService>();
     s.AddScoped<IVacationRepository, VacationRepository>()
       .AutoTrace<IVacationRepository>();
     s.AddScoped<IVacationService, VacationService>()

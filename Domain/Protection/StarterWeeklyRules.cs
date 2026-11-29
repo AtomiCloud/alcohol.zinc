@@ -67,10 +67,35 @@ public static class StarterWeeklyRules
     if (c.LastDeadlineUtc is { } last && last + CheckWindow.Grace > nowUtc) return null;
     if (!paid) return new WeekDecision(FreezeWeekOutcome.Ineligible, 0);
     // At least one Done; everything else excused by a vacation. Rest days have no check.
-    var perfect = c.Done > 0 && c.Missed + c.Skipped + c.Frozen == 0;
+    var perfect = c.Done > 0 && !Fails(c.Missed, c.Skipped, c.Frozen);
     if (!perfect) return new WeekDecision(FreezeWeekOutcome.NotPerfect, 0);
     return balance < cap
       ? new WeekDecision(FreezeWeekOutcome.Earned, 1)
       : new WeekDecision(FreezeWeekOutcome.AtCap, 0);
   }
+
+  // A Skip, Freeze or Miss anywhere in the week stops it from earning.
+  private static bool Fails(int missed, int skipped, int frozen) => missed + skipped + frozen > 0;
+
+  // One day of the current week, for the app. A bad check settles the day even while others are
+  // open; a scheduled day without checks yet is still to come.
+  public static PerfectDayState Day(IReadOnlyCollection<DayStatusCount> checks, bool scheduledLater)
+  {
+    int N(CheckStatus s) => checks.Where(c => c.Status == s).Sum(c => c.Count);
+    if (Fails(N(CheckStatus.Missed), N(CheckStatus.Skipped), N(CheckStatus.Frozen))) return PerfectDayState.NotPerfect;
+    if (N(CheckStatus.Pending) > 0) return PerfectDayState.Pending;
+    if (checks.Count == 0) return scheduledLater ? PerfectDayState.Pending : PerfectDayState.Rest;
+    return PerfectDayState.Perfect;
+  }
+
+  // The week as Decide will see it once it ends: any bad day fails it, open days keep it pending,
+  // and it needs at least one Done (vacation-only or empty weeks earn nothing).
+  public static PerfectDayState Week(IReadOnlyCollection<PerfectWeekDay> days, int done)
+  {
+    if (days.Any(d => d.State == PerfectDayState.NotPerfect)) return PerfectDayState.NotPerfect;
+    if (days.Any(d => d.State == PerfectDayState.Pending)) return PerfectDayState.Pending;
+    return done > 0 ? PerfectDayState.Perfect : PerfectDayState.NotPerfect;
+  }
+
+  public static DateOnly WeekStart(DateOnly date) => date.AddDays(-(int)date.DayOfWeek);
 }
