@@ -80,6 +80,10 @@ public sealed class FakeHabitRepository : IHabitRepository
     => throw new NotImplementedException();
   public Task<Result<int>> CountHabitsForUser(string userId)
     => throw new NotImplementedException();
+  public Task<Result<int>> Pause(string userId, IReadOnlyList<Guid> habitIds, DateOnly streakResetOn)
+    => throw new NotImplementedException();
+  public Task<Result<HabitPrincipal?>> Resume(string userId, Guid habitId, Quota habits)
+    => throw new NotImplementedException();
   public Task<Result<int>> CountUserSkipsForMonth(string userId, DateOnly monthStart, DateOnly monthEnd)
     => throw new NotImplementedException();
 }
@@ -261,6 +265,7 @@ public sealed class FakeEntitlementService : IEntitlementService
   public List<string> EnsureHabitsAllowedCalls { get; } = [];
 
   public Task<Result<Quota>> HabitQuota(string userId) => throw new NotImplementedException();
+  public Task<Result<Quota>> HabitQuotaFor(string tier) => throw new NotImplementedException();
   public Task<Result<Quota>> SkipQuota(string userId) => throw new NotImplementedException();
   public Task<Result<Quota>> VacationWindowQuota(string userId) => throw new NotImplementedException();
   public Task<Result<Quota>> VacationMaxDaysQuota(string userId) => throw new NotImplementedException();

@@ -24,6 +24,13 @@ namespace Domain.Habit
         Task<Result<HabitVersionPrincipal?>> Update(Guid habitId, string userId, HabitVersionRecord versionRecord, bool enabled);
         Task<Result<Unit?>> Delete(Guid habitId, string userId);                              // Soft delete habit
 
+        // Pauses the user's listed live habits: they get no checks and don't count toward the habit
+        // limit. Their streak restarts after streakResetOn. Returns how many were paused.
+        Task<Result<int>> Pause(string userId, IReadOnlyList<Guid> habitIds, DateOnly streakResetOn);
+        // Resumes a paused habit; refuses (TierInsufficient) when the user already has the quota's
+        // number of unpaused habits. Null when the habit isn't the user's. A live habit is returned as is.
+        Task<Result<HabitPrincipal?>> Resume(string userId, Guid habitId, Entitlement.Quota habits);
+
         // Habit order: the user's non-deleted habit ids by SortOrder, then Id.
         Task<Result<List<Guid>>> GetOrderedIds(string userId);
         // Sets each listed habit's SortOrder to its index; only the user's non-deleted habits change.
@@ -40,7 +47,7 @@ namespace Domain.Habit
         Task<Result<HabitVersionPrincipal?>> GetVersion(Guid habitVersionId);
 
         // Auxiliary for entitlements & protections
-        Task<Result<int>> CountHabitsForUser(string userId);
+        Task<Result<int>> CountHabitsForUser(string userId);  // live, unpaused habits
         Task<Result<int>> CountUserSkipsForMonth(string userId, DateOnly monthStart, DateOnly monthEnd);
     }
 }

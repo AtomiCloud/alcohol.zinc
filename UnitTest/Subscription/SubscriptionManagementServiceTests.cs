@@ -18,6 +18,7 @@ public class SubscriptionManagementServiceTests
       notifier ?? new RecordingEmailNotifier(),
       new RecordingFreezeCapService(repo),
       new RecordingVacationService(repo),
+      new RecordingHabitPauseService(repo),
       NullLogger<SubscriptionManagementService>.Instance);
 
   private static UserSubscriptionPrincipal Row(
@@ -351,6 +352,21 @@ public class SubscriptionManagementServiceTests
     row.Record.Tier.Should().Be("ultimate", "the downgrade only applies when the period rolls");
     row.Record.NextTier.Should().Be("pro");
     payment.ChargeCalls.Should().BeEmpty();
+  }
+
+  // Undoing a scheduled downgrade drops the habits chosen to keep, so a later downgrade starts
+  // from the default (the oldest) instead of a stale choice.
+  [Fact]
+  public async Task ChangeTier_UndoScheduledDowngrade_ClearsTheHabitsChosenToKeep()
+  {
+    var row = Row("u1", "ultimate", SubscriptionStatus.Active, nextTier: "pro");
+    var repo = new FakeSubscriptionRepository(row with { Record = row.Record with { KeepHabitIds = [Guid.NewGuid()] } });
+
+    var res = await Svc(repo, FakeSubscriptionPaymentService.Succeeds("unused")).ChangeTier("u1", "ultimate");
+
+    res.IsSuccess().Should().BeTrue();
+    repo.Row("u1")!.Record.NextTier.Should().BeNull();
+    repo.Row("u1")!.Record.KeepHabitIds.Should().BeNull();
   }
 
   [Fact]

@@ -16,6 +16,7 @@ public class SubscriptionManagementService(
   IEmailNotifier notifier,
   IFreezeCapService freezeCap,
   IVacationService vacations,
+  Habit.IHabitPauseService habitPause,
   ILogger<SubscriptionManagementService> logger
 ) : ISubscriptionManagementService
 {
@@ -244,6 +245,9 @@ public class SubscriptionManagementService(
     {
       var undoNext = await repo.SetNextTier(existing.Id, null);
       if (!undoNext.IsSuccess()) return undoNext.FailureOrDefault()!;
+      // Nothing drops any more, so the habits chosen to keep no longer apply.
+      var undoKeep = await repo.SetKeepHabits(existing.Id, null);
+      if (!undoKeep.IsSuccess()) return undoKeep.FailureOrDefault()!;
       if (existing.Record.CancelAtPeriodEnd)
       {
         var uncancel = await repo.SetCancelAtPeriodEnd(existing.Id, false);
@@ -467,8 +471,12 @@ public class SubscriptionManagementService(
       return 0;
     }
 
-    // A scheduled downgrade was just applied: the freeze cap may have fallen.
-    if (targetTier != sub.Record.Tier) await this.ReconcileFreezes(sub.Record.UserId);
+    // A scheduled downgrade was just applied: the freeze cap and the habit limit may have fallen.
+    if (targetTier != sub.Record.Tier)
+    {
+      await this.ReconcileFreezes(sub.Record.UserId);
+      await this.FitHabits(sub.Record.UserId);
+    }
 
     // The rolled guard above is the idempotency point: reconcile and fresh-charge
     // paths both land here, but only the pass that actually rolls emails.
@@ -477,11 +485,28 @@ public class SubscriptionManagementService(
     return 1;
   }
 
+  // After a tier drop, pause the habits beyond the new limit (the user's saved choice, then the
+  // oldest stay). Best effort: the plan change stands either way; the user can pause habits later.
+  private async Task FitHabits(string userId)
+  {
+    try
+    {
+      var fitted = await habitPause.FitToPlan(userId);
+      if (!fitted.IsSuccess())
+        logger.LogError(fitted.FailureOrDefault(), "Pausing habits over the limit failed for {UserId}", userId);
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "Pausing habits over the limit threw for {UserId}", userId);
+    }
+  }
+
   // The plan ended: free has no vacations, so the ones not started yet are cancelled. Best
   // effort like the freeze reconcile: the cancellation stands either way, and it is safe to repeat.
   private async Task DropToFree(string userId)
   {
     await this.ReconcileFreezes(userId);
+    await this.FitHabits(userId);
     var cancelled = await vacations.CancelUnstarted(userId);
     if (!cancelled.IsSuccess())
       logger.LogWarning(cancelled.FailureOrDefault(),

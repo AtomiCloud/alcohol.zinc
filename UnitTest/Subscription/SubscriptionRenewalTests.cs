@@ -17,11 +17,13 @@ public class SubscriptionRenewalTests
     FakeSubscriptionPaymentService payment,
     IEmailNotifier? notifier = null,
     RecordingFreezeCapService? freezeCap = null,
-    RecordingVacationService? vacations = null)
+    RecordingVacationService? vacations = null,
+    RecordingHabitPauseService? habits = null)
     => new(repo, FakePlanProvider.Default(), payment,
       notifier ?? new RecordingEmailNotifier(),
       freezeCap ?? new RecordingFreezeCapService(repo),
       vacations ?? new RecordingVacationService(repo),
+      habits ?? new RecordingHabitPauseService(repo),
       NullLogger<SubscriptionManagementService>.Instance);
 
   private static UserSubscriptionPrincipal DueRow(
@@ -241,8 +243,10 @@ public class SubscriptionRenewalTests
     var payment = FakeSubscriptionPaymentService.Fails(new Exception("still declined"));
     var freezeCap = new RecordingFreezeCapService(repo);
     var vacations = new RecordingVacationService(repo);
+    var habits = new RecordingHabitPauseService(repo);
 
-    var res = await Svc(repo, payment, freezeCap: freezeCap, vacations: vacations).ProcessRenewals(Now, 100);
+    var res = await Svc(repo, payment, freezeCap: freezeCap, vacations: vacations, habits: habits)
+      .ProcessRenewals(Now, 100);
 
     res.IsSuccess().Should().BeTrue();
     ((int)res).Should().Be(1);
@@ -253,6 +257,8 @@ public class SubscriptionRenewalTests
     freezeCap.Calls.Should().ContainSingle().Which.UserId.Should().Be("u1");
     freezeCap.Calls[0].RowAtCall!.Status.Should().Be(SubscriptionStatus.Cancelled,
       "freezes are cut against the free cap, after the cancel");
+    habits.FitCalls.Should().ContainSingle().Which.RowAtCall!.Status.Should().Be(SubscriptionStatus.Cancelled,
+      "habits are fitted to the free limit, after the cancel");
   }
 
   // An Active row the worker never reached within grace (it was off, as on every landscape
@@ -301,10 +307,13 @@ public class SubscriptionRenewalTests
     var payment = FakeSubscriptionPaymentService.Succeeds("int_r1");
     var freezeCap = new RecordingFreezeCapService(repo);
     var vacations = new RecordingVacationService(repo);
+    var habits = new RecordingHabitPauseService(repo);
 
-    var res = await Svc(repo, payment, freezeCap: freezeCap, vacations: vacations).ProcessRenewals(Now, 100);
+    var res = await Svc(repo, payment, freezeCap: freezeCap, vacations: vacations, habits: habits)
+      .ProcessRenewals(Now, 100);
 
     res.IsSuccess().Should().BeTrue();
+    habits.FitCalls.Should().ContainSingle().Which.RowAtCall!.Status.Should().Be(SubscriptionStatus.Cancelled);
     vacations.CancelCalls.Should().ContainSingle("free has no vacations").Which.UserId.Should().Be("u1");
     repo.Row("u1")!.Record.Status.Should().Be(SubscriptionStatus.Cancelled);
     payment.ChargeCalls.Should().BeEmpty();
@@ -321,10 +330,14 @@ public class SubscriptionRenewalTests
     var payment = FakeSubscriptionPaymentService.Succeeds("int_r1");
     var freezeCap = new RecordingFreezeCapService(repo);
     var vacations = new RecordingVacationService(repo);
+    var habits = new RecordingHabitPauseService(repo);
 
-    var res = await Svc(repo, payment, freezeCap: freezeCap, vacations: vacations).ProcessRenewals(Now, 100);
+    var res = await Svc(repo, payment, freezeCap: freezeCap, vacations: vacations, habits: habits)
+      .ProcessRenewals(Now, 100);
 
     res.IsSuccess().Should().BeTrue();
+    habits.FitCalls.Should().ContainSingle().Which.RowAtCall!.Tier.Should().Be("pro",
+      "habits are fitted to the new tier's limit, after the roll");
     var row = repo.Row("u1")!;
     row.Record.Tier.Should().Be("pro");
     row.Record.NextTier.Should().BeNull();
@@ -341,13 +354,16 @@ public class SubscriptionRenewalTests
     var repo = new FakeSubscriptionRepository(
       DueRow("u1", "pro", SubscriptionStatus.Active, Now.AddDays(-1)));
     var freezeCap = new RecordingFreezeCapService(repo);
+    var habits = new RecordingHabitPauseService(repo);
 
-    var res = await Svc(repo, FakeSubscriptionPaymentService.Succeeds("int_r1"), freezeCap: freezeCap)
+    var res = await Svc(repo, FakeSubscriptionPaymentService.Succeeds("int_r1"), freezeCap: freezeCap,
+        habits: habits)
       .ProcessRenewals(Now, 100);
 
     ((int)res).Should().Be(1);
     repo.Row("u1")!.Record.PeriodEnd.Should().BeAfter(Now, "the period rolled");
     freezeCap.Calls.Should().BeEmpty("the cap did not change");
+    habits.FitCalls.Should().BeEmpty("the habit limit did not change");
   }
 
   [Fact]

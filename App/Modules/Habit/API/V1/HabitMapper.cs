@@ -18,7 +18,8 @@ public static class HabitMapper
             h.UserId,
             h.Record.Enabled,
             h.Record.RoutineId,
-            h.Record.SortOrder
+            h.Record.SortOrder,
+            h.Record.Paused
         );
 
     public static HabitVersionRes ToRes(this HabitVersionPrincipal hv) =>

@@ -88,6 +88,7 @@ public sealed class FakeSubscriptionRepository : ISubscriptionRepository
         PeriodEnd = periodEnd,
         CancelAtPeriodEnd = false,
         NextTier = null,
+        KeepHabitIds = null,
         LastChargeIntentId = null,
         LastChargeKey = null
       },
@@ -138,6 +139,12 @@ public sealed class FakeSubscriptionRepository : ISubscriptionRepository
   {
     Calls.Add("MarkGrace");
     return Task.FromResult(this.Mutate(id, r => r with { Status = SubscriptionStatus.Grace }));
+  }
+
+  public Task<Result<Unit>> SetKeepHabits(Guid id, IReadOnlyList<Guid>? habitIds)
+  {
+    Calls.Add($"SetKeepHabits({(habitIds == null ? "null" : habitIds.Count.ToString())})");
+    return Task.FromResult(this.Mutate(id, r => r with { KeepHabitIds = habitIds }));
   }
 
   public Task<Result<Unit>> MarkCancelled(Guid id)
@@ -268,6 +275,23 @@ public sealed class RecordingVacationService(FakeSubscriptionRepository repo) : 
   public Task<Result<List<VacationPrincipal>>> Search(VacationSearch search) => throw new NotImplementedException();
   public Task<Result<Unit?>> Delete(string userId, Guid vacationId) => throw new NotImplementedException();
   public Task<Result<VacationPrincipal?>> EndToday(string userId, Guid vacationId) => throw new NotImplementedException();
+}
+
+// Records FitToPlan calls with the subscription row as it was at the call.
+public sealed class RecordingHabitPauseService(FakeSubscriptionRepository repo) : Domain.Habit.IHabitPauseService
+{
+  public List<(string UserId, UserSubscriptionRecord? RowAtCall)> FitCalls { get; } = [];
+
+  public Task<Result<int>> FitToPlan(string userId, DateTime? nowUtc = null)
+  {
+    this.FitCalls.Add((userId, repo.Row(userId)?.Record));
+    return Task.FromResult<Result<int>>(0);
+  }
+
+  public Task<Result<Domain.Habit.DowngradePreview>> Preview(string userId, string tier) => throw new NotImplementedException();
+  public Task<Result<List<Guid>>> SaveKeep(string userId, IReadOnlyList<Guid> habitIds) => throw new NotImplementedException();
+  public Task<Result<Domain.Habit.HabitPrincipal?>> Pause(string userId, Guid habitId, DateTime? nowUtc = null) => throw new NotImplementedException();
+  public Task<Result<Domain.Habit.HabitPrincipal?>> Resume(string userId, Guid habitId) => throw new NotImplementedException();
 }
 
 // Payment fake tailored to the subscription flows: implements

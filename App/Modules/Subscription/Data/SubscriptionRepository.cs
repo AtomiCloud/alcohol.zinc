@@ -61,6 +61,7 @@ public class SubscriptionRepository(MainDbContext db, ILogger<SubscriptionReposi
       existing.PeriodEnd = record.PeriodEnd;
       existing.CancelAtPeriodEnd = record.CancelAtPeriodEnd;
       existing.NextTier = record.NextTier;
+      existing.KeepHabitIds = record.KeepHabitIds?.ToList();
       existing.LastChargeIntentId = record.LastChargeIntentId;
       existing.LastChargeKey = record.LastChargeKey;
       existing.RenewingUntil = record.RenewingUntil;
@@ -114,6 +115,7 @@ public class SubscriptionRepository(MainDbContext db, ILogger<SubscriptionReposi
           .SetProperty(x => x.PeriodEnd, periodEnd)
           .SetProperty(x => x.CancelAtPeriodEnd, false)
           .SetProperty(x => x.NextTier, (string?)null)
+          .SetProperty(x => x.KeepHabitIds, (List<Guid>?)null)
           .SetProperty(x => x.LastChargeIntentId, (string?)null)
           .SetProperty(x => x.LastChargeKey, (string?)null)
           .SetProperty(x => x.UpdatedAt, now));
@@ -196,6 +198,28 @@ public class SubscriptionRepository(MainDbContext db, ILogger<SubscriptionReposi
     catch (Exception e)
     {
       logger.LogError(e, "Failed setting NextTier for UserSubscription {Id}", id);
+      return e;
+    }
+  }
+
+  public async Task<Result<Unit>> SetKeepHabits(Guid id, IReadOnlyList<Guid>? habitIds)
+  {
+    try
+    {
+      var now = DateTime.UtcNow;
+      var keep = habitIds?.ToList();
+      var rows = await db.UserSubscriptions
+        .Where(x => x.Id == id)
+        .ExecuteUpdateAsync(s => s
+          .SetProperty(x => x.KeepHabitIds, keep)
+          .SetProperty(x => x.UpdatedAt, now));
+
+      if (rows == 0) return new InvalidOperationException($"UserSubscription {id} not found");
+      return new Unit();
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "Failed setting KeepHabitIds for UserSubscription {Id}", id);
       return e;
     }
   }

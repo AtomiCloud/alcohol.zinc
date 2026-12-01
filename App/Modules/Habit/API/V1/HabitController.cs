@@ -21,6 +21,7 @@ namespace App.Modules.Habit.API.V1;
 [Route("api/v{version:apiVersion}/[controller]")]
 public class HabitController(
     IHabitService service,
+    IHabitPauseService pauseService,
     IHabitOverviewService overviewService,
     Domain.Configuration.IConfigurationService configurationService,
     Domain.Allowance.IAllowanceService allowanceService,
@@ -88,6 +89,31 @@ public class HabitController(
       .Then(order => order.ToRes(), Errors.MapNone);
 
     return this.ReturnResult(result);
+  }
+
+  // Pauses a habit: it gets no checks (today's open check is removed, as when turning it off),
+  // doesn't count toward the plan's habit limit, and its streak starts again after a resume.
+  [Authorize, HttpPost("{userId}/{id:guid}/pause")]
+  public async Task<ActionResult<HabitRes>> Pause(string userId, Guid id)
+  {
+    var result = await this.GuardAsync(userId)
+      .ThenAwait(_ => pauseService.Pause(userId, id))
+      .Then(h => h?.ToRes(), Errors.MapNone);
+
+    return this.ReturnNullableResult(result, new EntityNotFound(
+        "Habit Not Found", typeof(HabitPrincipal), id.ToString()));
+  }
+
+  // Resumes a paused habit; 400 tier_insufficient (ent.habits.max) when the plan's limit is reached.
+  [Authorize, HttpPost("{userId}/{id:guid}/resume")]
+  public async Task<ActionResult<HabitRes>> Resume(string userId, Guid id)
+  {
+    var result = await this.GuardAsync(userId)
+      .ThenAwait(_ => pauseService.Resume(userId, id))
+      .Then(h => h?.ToRes(), Errors.MapNone);
+
+    return this.ReturnNullableResult(result, new EntityNotFound(
+        "Habit Not Found", typeof(HabitPrincipal), id.ToString()));
   }
 
   [Authorize, HttpDelete("{userId}/{id:guid}")]

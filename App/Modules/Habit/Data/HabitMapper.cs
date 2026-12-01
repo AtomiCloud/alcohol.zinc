@@ -12,7 +12,9 @@ namespace App.Modules.Habit.Data
                 Version = data.Version,
                 SortOrder = data.SortOrder,
                 Enabled = data.Enabled,
-                RoutineId = data.RoutineId
+                RoutineId = data.RoutineId,
+                CreatedAt = data.CreatedAt,
+                Paused = data.Paused
             };
         }
 

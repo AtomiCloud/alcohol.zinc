@@ -332,7 +332,7 @@ public class RoutineIntegrationTests : IAsyncLifetime
     Skip.If(_conn == null, SkipReason);
     var (owner, a, b, c) = await OwnerWithThreeHabits();
     var stranger = await SeedUser();
-    var controller = new HabitController(HabitSvc(), null!, null!, null!, null!,
+    var controller = new HabitController(HabitSvc(), null!, null!, null!, null!, null!,
       null!, null!, new(), new(), new(), new())
     {
       ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext

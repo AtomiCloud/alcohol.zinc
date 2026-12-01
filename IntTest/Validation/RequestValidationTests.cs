@@ -88,7 +88,7 @@ public class RequestValidationTests : IAsyncLifetime
     var service = new HabitService(repo, entitlement, Checks.Service(_db), null!,
       new NfcTagRepository(_db, NullLogger<NfcTagRepository>.Instance), NullLogger<HabitService>.Instance);
     var options = new StaticOptionsMonitor<HabitOption>(new HabitOption());
-    return new HabitController(service, null!, null!, null!, null!,
+    return new HabitController(service, null!, null!, null!, null!, null!,
       new CreateHabitReqValidator(options), new UpdateHabitReqValidator(options), new(), new(), new(), new())
     {
       ControllerContext = SignedIn(userId)

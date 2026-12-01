@@ -34,6 +34,9 @@ public interface ISubscriptionRepository
 
   Task<Result<Unit>> SetNextTier(Guid id, string? nextTier);
 
+  // The habits to keep when the scheduled downgrade or cancel lands; null clears the choice.
+  Task<Result<Unit>> SetKeepHabits(Guid id, IReadOnlyList<Guid>? habitIds);
+
   Task<Result<Unit>> MarkGrace(Guid id);
 
   Task<Result<Unit>> MarkCancelled(Guid id);

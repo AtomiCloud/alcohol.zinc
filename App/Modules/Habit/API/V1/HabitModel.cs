@@ -28,7 +28,8 @@ public record HabitRes(
     string UserId,
     bool Enabled,            // Whether habit is enabled
     Guid? RoutineId,         // Owning routine (null for habits created before routines existed)
-    int SortOrder            // Position in the user's habit list
+    int SortOrder,           // Position in the user's habit list
+    bool Paused              // No checks and not counted toward the plan's habit limit
 );
 
 public record ReorderHabitsReq(

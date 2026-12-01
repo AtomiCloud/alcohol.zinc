@@ -164,7 +164,7 @@ public class PenaltyIntegrationTests : IAsyncLifetime
       .Select(x => x.HabitVersionId).SingleAsync();
     var service = new HabitService(new HabitRepository(_db, NullLogger<HabitRepository>.Instance),
       null!, null!, null!, null!, NullLogger<HabitService>.Instance);
-    var controller = new App.Modules.Habit.API.V1.HabitController(service, null!, null!, null!,
+    var controller = new App.Modules.Habit.API.V1.HabitController(service, null!, null!, null!, null!,
       null!, null!, null!, new(), new(), new(), new())
     {
       ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
@@ -292,7 +292,7 @@ public class PenaltyIntegrationTests : IAsyncLifetime
         {
           Id = charityId, Record = new Domain.Charity.CharityRecord { Name = "Charity" }
         }, status, status.TimeLeftToEodMinutes, new HabitVersionMeta(version.Id, 1, true), 0m,
-        null, "manual", null, 0, null, false, null)],
+        null, "manual", null, 0, null, false, null, false)],
       0m, 0, 3));
 
     response.Habits.Single().Status.Today.Should().Be("04-01-2026");

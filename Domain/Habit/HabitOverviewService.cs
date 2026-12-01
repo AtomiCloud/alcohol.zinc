@@ -181,13 +181,15 @@ public class HabitOverviewService(
                   status.TimeLeftToEodMinutes,
                   new HabitVersionMeta(hv.Id, hv.Version, true),
                   debtsForHabit.Sum(d => d.Amount),
-                  TodayDeadline(hv, userTz, localToday, check),
+                  // A paused habit has no check today.
+                  habitPrincipal.Record.Paused ? null : TodayDeadline(hv, userTz, localToday, check),
                   proof,
                   habitPrincipal.Record.RoutineId,
                   habitPrincipal.Record.SortOrder,
                   hv.Record.HabitTime?.ToString("HH:mm", null),
                   canUndo,
-                  suspendedProof
+                  suspendedProof,
+                  habitPrincipal.Record.Paused
                 ), Errors.MapNone);
           }
         })

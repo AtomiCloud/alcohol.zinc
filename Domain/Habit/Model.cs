@@ -11,6 +11,8 @@ namespace Domain.Habit
         public int SortOrder { get; init; }            // Position in the user's habit list; set by the repository
         public required bool Enabled { get; init; }   // User can enable/disable habit
         public Guid? RoutineId { get; init; }          // Owning routine (null only for rows written before routines existed)
+        public DateTime CreatedAt { get; init; }       // Set by the repository; "oldest" habits keep their place on a downgrade
+        public bool Paused { get; init; }              // No checks and not counted toward the habit limit; set by the repository
     }
 
     public record HabitPrincipal

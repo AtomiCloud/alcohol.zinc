@@ -15,6 +15,15 @@ public class SubscribeReqValidator : AbstractValidator<SubscribeReq>
   }
 }
 
+public class KeepHabitsReqValidator : AbstractValidator<KeepHabitsReq>
+{
+  public KeepHabitsReqValidator()
+  {
+    RuleFor(x => x.HabitIds).NotNull();
+    RuleForEach(x => x.HabitIds).NotEmpty();
+  }
+}
+
 public class ChangeTierReqValidator : AbstractValidator<ChangeTierReq>
 {
   public ChangeTierReqValidator()

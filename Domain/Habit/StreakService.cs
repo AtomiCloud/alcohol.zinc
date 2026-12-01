@@ -15,8 +15,9 @@ public class StreakService(IStreakRepository repo) : IStreakService
   {
     var utcNow = nowUtc ?? DateTime.UtcNow;
     return repo.GetExecutionsForHabits([habitId])
-      .Then(byHabit => Status(byHabit.GetValueOrDefault(habitId) ?? [], timezone, daysOfWeek, utcNow),
-        Errors.MapNone);
+      .ThenAwait(byHabit => repo.GetStreakResets([habitId])
+        .Then(resets => Status(byHabit.GetValueOrDefault(habitId) ?? [], resets.GetValueOrDefault(habitId),
+          timezone, daysOfWeek, utcNow), Errors.MapNone));
   }
 
   // The same status for many habits from one read of their executions.
@@ -26,16 +27,20 @@ public class StreakService(IStreakRepository repo) : IStreakService
     DateTime? nowUtc = null)
   {
     var utcNow = nowUtc ?? DateTime.UtcNow;
-    return repo.GetExecutionsForHabits(versions.Select(v => v.HabitId).Distinct().ToList())
-      .Then(byHabit => versions
-        .DistinctBy(v => v.HabitId)
-        .ToDictionary(v => v.HabitId, v => Status(byHabit.GetValueOrDefault(v.HabitId) ?? [], timezone,
-          v.Record.DaysOfWeek, utcNow)), Errors.MapNone);
+    var ids = versions.Select(v => v.HabitId).Distinct().ToList();
+    return repo.GetExecutionsForHabits(ids)
+      .ThenAwait(byHabit => repo.GetStreakResets(ids)
+        .Then(resets => versions
+          .DistinctBy(v => v.HabitId)
+          .ToDictionary(v => v.HabitId, v => Status(byHabit.GetValueOrDefault(v.HabitId) ?? [],
+            resets.GetValueOrDefault(v.HabitId), timezone, v.Record.DaysOfWeek, utcNow)), Errors.MapNone));
   }
 
-  // executions: every execution of the habit, oldest first.
+  // executions: every execution of the habit, oldest first. resetOn: the day a pause ended the
+  // streak (default: never); the current streak only counts days after it.
   static HabitStreakStatus Status(
     List<HabitExecutionRecord> executions,
+    DateOnly resetOn,
     string timezone,
     string[] daysOfWeek,
     DateTime utcNow)
@@ -48,6 +53,7 @@ public class StreakService(IStreakRepository repo) : IStreakService
         .Where(e => e.Date <= today && e.Status == ExecutionStatus.Failed)
         .Select(e => (DateOnly?)e.Date)
         .Max() ?? DateOnly.MinValue;
+      if (resetOn > since) since = resetOn;
       var current = executions.Count(e =>
         e.Status == ExecutionStatus.Completed && e.Date > since && e.Date <= today);
 
