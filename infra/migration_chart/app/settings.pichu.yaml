@@ -71,3 +71,7 @@ Auth:
     Secret: supersecret
     Resource: https://default.logto.app/api
     Scope: all
+
+# Renewals charge on pichu only (Airwallex demo). Base settings keep it off for pikachu and raichu.
+Subscription:
+  RenewalEnabled: true

@@ -72,6 +72,31 @@ public class PlansEndpointTests
     free.FreezeBase.Should().Be(0);
   }
 
+  // Renewals charge real cards, so the worker runs only where it is turned on on purpose:
+  // pichu (Airwallex demo). The base file keeps every other landscape off.
+  [Theory]
+  [InlineData(null, false)]
+  [InlineData("pichu", true)]
+  [InlineData("pikachu", false)]
+  [InlineData("raichu", false)]
+  public void ShippedConfig_RenewalEnabled_OnlyOnPichu(string? landscape, bool expected)
+  {
+    var dir = new DirectoryInfo(AppContext.BaseDirectory);
+    while (dir != null && !File.Exists(Path.Combine(dir.FullName, "App", "Config", "settings.yaml")))
+      dir = dir.Parent;
+    dir.Should().NotBeNull("the test must find the repository's App/Config/settings.yaml");
+
+    var config = Path.Combine(dir!.FullName, "App", "Config");
+    var builder = new ConfigurationBuilder().AddYamlFile(Path.Combine(config, "settings.yaml"), optional: false);
+    if (landscape != null)
+      builder.AddYamlFile(Path.Combine(config, $"settings.{landscape}.yaml"), optional: false);
+
+    var shipped = new SubscriptionOption();
+    builder.Build().GetSection("Subscription").Bind(shipped);
+
+    shipped.RenewalEnabled.Should().Be(expected);
+  }
+
   [Fact]
   public void Plans_OrderedCheapestFirst()
   {
