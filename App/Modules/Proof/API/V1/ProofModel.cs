@@ -6,12 +6,14 @@ public record BindProofReq(
   string Settings
 );
 
-// A habit with no binding reports the manual proof.
+// A habit with no binding reports the manual proof. SuspendedByPlan: the binding is stored but the
+// user's plan doesn't run it (Strava on Free); Check in proves the habit until an upgrade.
 public record ProofBindingRes(
   Guid HabitId,
   string PluginKey,
   int PluginVersion,
-  string Settings
+  string Settings,
+  bool SuspendedByPlan = false
 );
 
 public record PluginManifestRes(
@@ -20,6 +22,7 @@ public record PluginManifestRes(
   int Version,
   string[] Platforms,
   string SettingsSchema,
-  string? MinTier,
-  bool AlwaysBound
+  string? MinTier,   // cheapest plan with Feature; kept for old app builds
+  bool AlwaysBound,
+  string? Feature    // plan feature key that runs it ("proof.strava"); null = every plan
 );

@@ -59,4 +59,10 @@ public record SubscriptionPlan
   public required Money Price { get; init; }
   public required IReadOnlyDictionary<string, int> Caps { get; init; } // EntitlementKey -> cap
   public required int GracePeriodDays { get; init; }
+
+  // The gated proofs and stakes this plan runs (proof.strava, stake.money, ...).
+  public IReadOnlySet<string> Features { get; init; } = new HashSet<string>();
+
+  // A null feature is on every plan (Check in).
+  public bool Allows(string? feature) => feature == null || this.Features.Contains(feature);
 }

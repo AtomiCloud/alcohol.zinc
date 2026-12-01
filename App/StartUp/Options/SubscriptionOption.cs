@@ -39,4 +39,8 @@ public class SubscriptionTierOption
 
   // starter-weekly-v1: the hard freeze cap, which is also the one-time starter allowance (0, 3 or 5).
   [Range(0, 5)] public int FreezeStarter { get; set; }
+
+  // The proofs and stakes this plan runs, by feature key (proof.strava, stake.money, ...). A habit
+  // keeps a setup the plan lacks, but it is suspended until the user is on a plan that has it.
+  public List<string> Features { get; set; } = [];
 }

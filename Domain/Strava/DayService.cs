@@ -2,6 +2,7 @@ using System.Text.Json;
 using CSharp_Result;
 using Domain.Check;
 using Domain.Configuration;
+using Domain.Entitlement;
 using Domain.Exceptions;
 using Domain.Proof;
 using Microsoft.Extensions.Logging;
@@ -32,6 +33,7 @@ public class StravaDayService(
   IProofBindingRepository bindings,
   IConfigurationRepository configurations,
   ICheckSettlePolicy settlePolicy,
+  IEffectiveSetup setup,
   ILogger<StravaDayService> logger
 ) : IStravaDayService
 {
@@ -144,8 +146,12 @@ public class StravaDayService(
   private async Task<Day> LoadDay(string userId, DateOnly date, DateTime now)
   {
     var today = CheckWindow.LocalDate(now, await UserTimezone(userId));
+    // On a plan without Strava the bindings stay stored but no habit takes an activity; what
+    // Strava already completed keeps its result.
+    var stravaRuns = setup.ProofRuns((Subscription.SubscriptionPlan)await setup.PlanAt(userId, now),
+      StravaProofPlugin.Key);
     var habits = ((List<SchedulableHabit>)await checks.ListSchedulableHabits(userId, null))
-      .Where(h => h.ProofKey == StravaProofPlugin.Key && h.IsScheduledOn(date))
+      .Where(h => stravaRuns && h.ProofKey == StravaProofPlugin.Key && h.IsScheduledOn(date))
       .ToDictionary(h => h.HabitId);
     var sportTypes = ((List<ProofBinding>)await bindings.ListForUser(userId, StravaProofPlugin.Key))
       .ToDictionary(b => b.Principal.HabitId, b => SportTypesOf(b.Principal.Record.Settings));

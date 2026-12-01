@@ -1,3 +1,4 @@
+using App.Modules.Proof.API.V1;
 using App.Modules.Subscription.API.V1;
 using App.StartUp.Options;
 using Microsoft.AspNetCore.Authorization;
@@ -70,6 +71,30 @@ public class PlansEndpointTests
     free.SkipsMonthly.Should().Be(3);
     free.VacationWindowsYearly.Should().Be(0);
     free.FreezeBase.Should().Be(0);
+  }
+
+  // Plans own their features. Today: Strava proof on Pro and Ultimate only, both stakes on every
+  // plan. Old app builds still read the Strava manifest's minTier, which must stay "pro".
+  [Fact]
+  public void ShippedConfig_Features_StravaOnPaidPlansStakesEverywhere()
+  {
+    var dir = new DirectoryInfo(AppContext.BaseDirectory);
+    while (dir != null && !File.Exists(Path.Combine(dir.FullName, "App", "Config", "settings.yaml")))
+      dir = dir.Parent;
+    var shipped = new SubscriptionOption();
+    new ConfigurationBuilder()
+      .AddYamlFile(Path.Combine(dir!.FullName, "App", "Config", "settings.yaml"), optional: false)
+      .Build().GetSection("Subscription").Bind(shipped);
+
+    var features = shipped.ToPlansRes().ToDictionary(p => p.Key, p => p.Features);
+    features["free"].Should().BeEquivalentTo("stake.money", "stake.friends");
+    features["pro"].Should().BeEquivalentTo("proof.strava", "stake.money", "stake.friends");
+    features["ultimate"].Should().BeEquivalentTo("proof.strava", "stake.money", "stake.friends");
+
+    var strava = new Domain.Strava.StravaProofPlugin(null!).Manifest.ToRes(shipped);
+    strava.Feature.Should().Be("proof.strava");
+    strava.MinTier.Should().Be("pro");
+    new Domain.Proof.ManualProofPlugin().Manifest.ToRes(shipped).MinTier.Should().BeNull();
   }
 
   // Renewals charge real cards, so the worker runs only where it is turned on on purpose:

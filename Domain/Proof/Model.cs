@@ -4,7 +4,7 @@ namespace Domain.Proof;
 
 // What a proof plugin tells the registry, the bind API and the app about itself.
 // AlwaysBound plugins (manual) are available on every habit without a binding.
-// MinTier null means every tier may bind it.
+// Feature is the plan feature key that runs it (proof.strava); null means every plan runs it.
 public record PluginManifest
 {
   public required string Key { get; init; }
@@ -12,7 +12,7 @@ public record PluginManifest
   public required int Version { get; init; }
   public required string[] Platforms { get; init; }
   public required string SettingsSchema { get; init; } // JSON Schema for the binding's settings
-  public string? MinTier { get; init; }
+  public string? Feature { get; init; }
   public bool AlwaysBound { get; init; }
 }
 

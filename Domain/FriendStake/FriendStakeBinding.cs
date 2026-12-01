@@ -28,7 +28,8 @@ public class FriendStakeBinding(
   private const int MaxTaskLength = 200;
   private const int MaxTitleLength = 256;
 
-  public string BindingId => "friends";
+  public StakeManifest Manifest { get; } =
+    new() { Key = "friends", Name = "Tell my friends", Feature = "stake.friends" };
 
   public bool AppliesTo(CheckEventPrincipal e) => e.Outcome == CheckStatus.Missed && e.ExecutionId != null;
 

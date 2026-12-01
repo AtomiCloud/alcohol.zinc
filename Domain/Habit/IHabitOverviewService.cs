@@ -28,7 +28,10 @@ public record HabitOverviewItem
   int SortOrder,    // position in the user's habit list; items come in this order
   string? HabitTime, // "HH:mm" or null: when the user plans to do it
   // Today's Done came from a tap in the app and the day hasn't settled, so the user can undo it.
-  bool CanUndo
+  bool CanUndo,
+  // The stored proof the user's plan doesn't run ("strava" on Free); Proof is then what runs
+  // instead. Null when nothing is suspended. An upgrade brings it back.
+  string? SuspendedProof
 );
 
 public record HabitOverviewSearch(string UserId, int Limit, int Skip);

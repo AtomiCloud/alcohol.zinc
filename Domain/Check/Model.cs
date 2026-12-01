@@ -82,6 +82,9 @@ public record SettleCheck
 
   // A user's skip: Settle counts the month's skips against this limit before writing one.
   public SkipQuota? SkipQuota { get; init; }
+
+  // The plan on the day the habit was due, saved on the outbox event for its stakes.
+  public string? Tier { get; init; }
 }
 
 // The monthly skip limit and the user's local month it counts in.
@@ -116,4 +119,7 @@ public record CheckEventPrincipal
   public required CheckStatus Outcome { get; init; }
   public Guid? ExecutionId { get; init; }
   public required int Attempts { get; init; }
+
+  // The plan on the day the habit was due; null for events written before it was saved.
+  public string? Tier { get; init; }
 }

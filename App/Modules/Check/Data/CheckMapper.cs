@@ -71,6 +71,7 @@ public static class CheckMapper
     UserId = data.UserId,
     Outcome = data.Outcome.ToDomain(),
     ExecutionId = data.ExecutionId,
-    Attempts = data.Attempts
+    Attempts = data.Attempts,
+    Tier = data.Tier
   };
 }

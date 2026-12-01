@@ -1,7 +1,9 @@
 using System.Text.Json;
 using CSharp_Result;
 using Domain.Check;
+using Domain.Entitlement;
 using Domain.Exceptions;
+using Domain.Subscription;
 
 namespace Domain.Proof;
 
@@ -12,8 +14,12 @@ public interface IProofRouter
   Task<Result<List<ProofOutcome>>> Route(ProofEvent e, DateTime? nowUtc = null);
 }
 
-public class ProofRouter(IProofPluginRegistry registry, IProofBindingRepository bindings, ICheckService checks)
-  : IProofRouter
+public class ProofRouter(
+  IProofPluginRegistry registry,
+  IProofBindingRepository bindings,
+  ICheckService checks,
+  IEffectiveSetup setup
+) : IProofRouter
 {
   private static readonly JsonSerializerOptions DataJson = new(JsonSerializerDefaults.Web);
 
@@ -22,6 +28,14 @@ public class ProofRouter(IProofPluginRegistry registry, IProofBindingRepository 
     var now = nowUtc ?? DateTime.UtcNow;
     var plugin = registry.Get(e.PluginKey);
     if (plugin == null) return new NotFoundException("Proof plugin not found", typeof(PluginManifest), e.PluginKey);
+
+    // A binding the plan suspends (Strava on Free) stays stored but proves nothing.
+    if (!plugin.Manifest.AlwaysBound)
+    {
+      var plan = await setup.PlanAt(e.UserId, now);
+      if (plan.IsFailure()) return plan.FailureOrDefault();
+      if (!plan.Get().Allows(plugin.Manifest.Feature)) return new List<ProofOutcome>();
+    }
 
     List<(Guid HabitId, ProofBinding? Binding)> targets;
     if (e.HabitId is { } target)

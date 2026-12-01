@@ -270,6 +270,9 @@ Strava:
 # Freezes: FreezeBase (+ streak bonus) is the legacy cap; once starter-weekly-v1 is activated,
 # FreezeStarter (0/3/5) is the hard cap and the one-time starter allowance.
 # A vacation counts in the year it starts. VacationMaxDays counts both its first and last day.
+# Features: the gated proofs and stakes the plan runs (proof.strava, stake.money, stake.friends).
+# Check in (manual) is on every plan and has no key. A downgrade never deletes a habit's setup:
+# a feature the new plan lacks is suspended and comes back on an upgrade.
 Subscription:
   RenewalEnabled: false
   GracePeriodDays: 7
@@ -283,6 +286,7 @@ Subscription:
       VacationMaxDays: 0
       FreezeBase: 0
       FreezeStarter: 0
+      Features: [stake.money, stake.friends]
     pro:
       PriceCents: 499
       Currency: USD
@@ -292,6 +296,7 @@ Subscription:
       VacationMaxDays: 14
       FreezeBase: 14
       FreezeStarter: 3
+      Features: [proof.strava, stake.money, stake.friends]
     ultimate:
       PriceCents: 799
       Currency: USD
@@ -301,3 +306,4 @@ Subscription:
       VacationMaxDays: 30
       FreezeBase: 30
       FreezeStarter: 5
+      Features: [proof.strava, stake.money, stake.friends]

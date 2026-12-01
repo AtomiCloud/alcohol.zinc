@@ -22,7 +22,8 @@ public static class SubscriptionMapper
         t.Value.VacationWindowsYearly,
         freezePolicy == null ? t.Value.FreezeBase : t.Value.FreezeStarter,
         t.Value.VacationMaxDays,
-        freezePolicy))
+        freezePolicy,
+        t.Value.Features))
       .ToList();
   }
 

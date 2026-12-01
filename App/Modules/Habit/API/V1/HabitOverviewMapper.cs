@@ -34,7 +34,8 @@ public static class HabitOverviewMapper
       i.RoutineId?.ToString(),
       i.SortOrder,
       i.HabitTime,
-      i.CanUndo
+      i.CanUndo,
+      i.SuspendedProof
     );
   }
 

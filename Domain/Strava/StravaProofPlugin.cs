@@ -52,7 +52,7 @@ public sealed class StravaProofPlugin(IStravaConnectionRepository connections)
       required = new[] { "sportTypes" },
       additionalProperties = false
     }),
-    MinTier = "pro"
+    Feature = "proof.strava"
   };
 
   protected override Dictionary<string, string[]> Validate(StravaSettings settings)

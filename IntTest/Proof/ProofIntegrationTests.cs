@@ -57,13 +57,13 @@ public class ProofIntegrationTests : IAsyncLifetime
     public string SportType { get; set; } = "";
   }
 
-  private sealed class RunPlugin(string? minTier = null) : ProofPlugin<RunSettings, RunEvent>
+  private sealed class RunPlugin(string? feature = null) : ProofPlugin<RunSettings, RunEvent>
   {
     public List<string> Calls { get; } = [];
 
     public override PluginManifest Manifest { get; } = new()
     {
-      Key = "run", Name = "Run", Version = 3, Platforms = ["ios"], SettingsSchema = "{}", MinTier = minTier
+      Key = "run", Name = "Run", Version = 3, Platforms = ["ios"], SettingsSchema = "{}", Feature = feature
     };
 
     protected override Task<Result<Unit>> OnBind(ProofBinding binding, RunSettings settings)
@@ -85,13 +85,13 @@ public class ProofIntegrationTests : IAsyncLifetime
         : null);
   }
 
-  // Refuses plugins with a MinTier, standing in for a free user.
+  // Refuses plugins with a plan feature, standing in for a free user.
   private sealed class FreeUserEntitlements : IEntitlementService
   {
     public Task<Result<Unit>> EnsureProofPluginAllowed(string userId, PluginManifest plugin) =>
-      Task.FromResult<Result<Unit>>(plugin.MinTier == null
+      Task.FromResult<Result<Unit>>(plugin.Feature == null
         ? new Unit()
-        : new InvalidOperationException($"{plugin.Key} needs {plugin.MinTier}"));
+        : new InvalidOperationException($"{plugin.Key} needs {plugin.Feature}"));
 
     public Task<Result<Quota>> HabitQuota(string userId) => throw new NotImplementedException();
     public Task<Result<Quota>> SkipQuota(string userId) => throw new NotImplementedException();
@@ -104,7 +104,8 @@ public class ProofIntegrationTests : IAsyncLifetime
   private ProofBindingRepository Bindings() => new(_db, NullLogger<ProofBindingRepository>.Instance);
 
   private ProofRouter Router(params IProofPlugin[] plugins) =>
-    new(new ProofPluginRegistry([new ManualProofPlugin(), .. plugins]), Bindings(), Checks.Service(_db));
+    new(new ProofPluginRegistry([new ManualProofPlugin(), .. plugins]), Bindings(), Checks.Service(_db),
+      Checks.Setup(_db));
 
   private ProofService Service(IProofPlugin plugin) =>
     new(new ProofPluginRegistry([new ManualProofPlugin(), plugin]), Bindings(),
@@ -269,7 +270,7 @@ public class ProofIntegrationTests : IAsyncLifetime
       .Should().BeOfType<NotFoundException>();
     (await service.Bind(userId, habitId, "swim", "{}")).FailureOrDefault()
       .Should().BeOfType<NotFoundException>();
-    (await Service(new RunPlugin(minTier: "pro")).Bind(userId, habitId, "run", """{"sportTypes":["Run"]}"""))
+    (await Service(new RunPlugin(feature: "proof.run")).Bind(userId, habitId, "run", """{"sportTypes":["Run"]}"""))
       .IsFailure().Should().BeTrue();
     (await _db.ProofBindings.CountAsync(b => b.HabitId == habitId)).Should().Be(0);
     (await service.GetBinding(userId, habitId)).Get().Should().BeNull();
