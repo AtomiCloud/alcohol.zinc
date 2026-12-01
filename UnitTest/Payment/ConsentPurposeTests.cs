@@ -1,6 +1,11 @@
+using System.Security.Claims;
+using System.Text.Json;
+using App.Modules.Payment.API.V1;
 using CSharp_Result;
 using Domain.Exceptions;
 using Domain.Payment;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using NodaMoney;
 
 namespace UnitTest.Payment;
@@ -85,10 +90,10 @@ public class ConsentPurposeTests
     public Task<Result<PaymentConsentInfo[]>> GetVerifiedPaymentConsentsAsync(string customerId) => throw new NotImplementedException();
   }
 
-  private sealed class FakeRepo(PaymentCustomer customer) : IPaymentCustomerRepository
+  private sealed class FakeRepo(PaymentCustomer? customer, Exception? readError = null) : IPaymentCustomerRepository
   {
     public Task<Result<PaymentCustomer?>> GetByUserId(string userId)
-      => Task.FromResult<Result<PaymentCustomer?>>(customer);
+      => Task.FromResult(readError != null ? (Result<PaymentCustomer?>)readError : (Result<PaymentCustomer?>)customer);
 
     public Task<Result<PaymentCustomer?>> GetById(Guid id) => throw new NotImplementedException();
     public Task<Result<IEnumerable<PaymentCustomerPrincipal>>> Search(PaymentCustomerSearch search) => throw new NotImplementedException();
@@ -101,12 +106,100 @@ public class ConsentPurposeTests
     public Task<Result<PaymentCustomerPrincipal?>> DisablePaymentConsentAsync(string userId, ConsentPurpose purpose, string expectedConsentId)
     {
       DisabledPurposes.Add(purpose);
-      return Task.FromResult<Result<PaymentCustomerPrincipal?>>(customer.Principal);
+      return Task.FromResult<Result<PaymentCustomerPrincipal?>>(customer!.Principal);
     }
   }
 
-  private static PaymentService Svc(PaymentCustomer customer, RecordingGateway gateway)
+  private static PaymentService Svc(PaymentCustomer? customer, RecordingGateway gateway)
     => new(new FakeRepo(customer), gateway);
+
+  // LT-20: a fresh user has no payment customer yet. The status read reports "no consent"
+  // instead of failing, so the app shows Add card. Create, client-secret and the gateway
+  // fakes throw when called, so a provisioning read fails here too.
+  [Theory]
+  [InlineData(ConsentPurpose.Penalty)]
+  [InlineData(ConsentPurpose.Subscription)]
+  public async Task ConsentStatus_MissingCustomer_ReturnsFalseNullNull(ConsentPurpose purpose)
+  {
+    var gateway = new RecordingGateway();
+
+    var res = await Svc(null, gateway).GetPaymentConsentAsync(UserId, purpose);
+
+    res.IsSuccess().Should().BeTrue();
+    res.Get().Should().Be(new PaymentConsentStatusResult { HasPaymentConsent = false, ConsentId = null, Status = null });
+    gateway.ConfirmedConsentIds.Should().BeEmpty();
+    gateway.DisabledConsentIds.Should().BeEmpty();
+  }
+
+  [Fact]
+  public async Task ConsentStatus_RepositoryError_IsNotReportedAsNoConsent()
+  {
+    var svc = new PaymentService(new FakeRepo(null, new InvalidOperationException("db down")), new RecordingGateway());
+
+    var res = await svc.GetPaymentConsentAsync(UserId, ConsentPurpose.Penalty);
+
+    res.IsSuccess().Should().BeFalse();
+    res.FailureOrDefault().Should().BeOfType<InvalidOperationException>();
+  }
+
+  [Theory]
+  [InlineData(ConsentPurpose.Penalty, "cst_pen", null, true, "cst_pen")]
+  [InlineData(ConsentPurpose.Subscription, "cst_pen", null, false, null)]
+  [InlineData(ConsentPurpose.Penalty, null, "cst_sub", false, null)]
+  [InlineData(ConsentPurpose.Subscription, null, "cst_sub", true, "cst_sub")]
+  public async Task ConsentStatus_ExistingCustomer_OnlyItsOwnPurposeCounts(
+    ConsentPurpose purpose, string? penalty, string? subscription, bool expected, string? expectedId)
+  {
+    var res = await Svc(Customer(penalty, subscription), new RecordingGateway()).GetPaymentConsentAsync(UserId, purpose);
+
+    res.Get().HasPaymentConsent.Should().Be(expected);
+    res.Get().ConsentId.Should().Be(expectedId);
+  }
+
+  private static PaymentController Controller(PaymentCustomer? customer, string signedIn)
+    => new(new PaymentService(new FakeRepo(customer), new RecordingGateway()), null!, null!, null!, null!, null!, null!)
+    {
+      ControllerContext = new ControllerContext
+      {
+        HttpContext = new DefaultHttpContext
+        {
+          User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, signedIn)], "test"))
+        }
+      }
+    };
+
+  [Theory]
+  [InlineData(null)]
+  [InlineData("subscription")]
+  public async Task HTTP_ConsentStatus_FreshAuthenticatedUser_Is200WithExistingShape(string? purpose)
+  {
+    var result = await Controller(null, UserId).GetPaymentConsent(UserId, purpose);
+
+    var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+    var json = JsonSerializer.SerializeToElement(ok.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+    json.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("hasPaymentConsent", "consentId", "status");
+    json.GetProperty("hasPaymentConsent").GetBoolean().Should().BeFalse();
+    json.GetProperty("consentId").ValueKind.Should().Be(JsonValueKind.Null);
+    json.GetProperty("status").ValueKind.Should().Be(JsonValueKind.Null);
+  }
+
+  [Theory]
+  [InlineData("someone-else", null, 403)]
+  [InlineData(UserId, "bogus", 400)]
+  public async Task HTTP_ConsentStatus_GuardAndPurposeFailuresUnchanged(string signedIn, string? purpose, int code)
+  {
+    var result = await Controller(null, signedIn).GetPaymentConsent(UserId, purpose);
+
+    result.Result.Should().BeAssignableTo<StatusCodeResult>().Which.StatusCode.Should().Be(code);
+  }
+
+  [Fact]
+  public async Task Disable_MissingCustomer_StillFails()
+  {
+    var res = await Svc(null, new RecordingGateway()).DisablePaymentConsentAsync(UserId, ConsentPurpose.Penalty);
+
+    res.FailureOrDefault().Should().BeOfType<NotFoundException>();
+  }
 
   [Fact]
   public async Task Charge_SubscriptionPurpose_ConfirmsWithSubscriptionConsent()
