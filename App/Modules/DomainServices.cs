@@ -99,6 +99,9 @@ public static class DomainServices
     s.AddScoped<ICheckSettlePolicy, App.Modules.Check.CheckSettlePolicy>();
     s.AddScoped<IStakeBinding, PenaltyStakeBinding>();
     s.AddScoped<IStakeBinding, FriendStakeBinding>();
+    s.AddScoped<IStakeRegistry, StakeRegistry>();
+    s.AddScoped<IEffectiveSetup, EffectiveSetup>()
+      .AutoTrace<IEffectiveSetup>();
 
     // PROOF: each plugin is one IProofPlugin registration
     s.AddScoped<IProofPlugin, ManualProofPlugin>();

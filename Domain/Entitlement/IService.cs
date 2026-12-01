@@ -17,6 +17,6 @@ public interface IEntitlementService
   // Re-enabling a habit doesn't change the habit count (disabled habits count), so it only checks.
   Task<Result<Unit>> EnsureHabitsAllowed(string userId);
 
-  // The user's plan must be the plugin's MinTier or a pricier one.
+  // The user's plan must have the plugin's feature (a new binding; a stored one is only suspended).
   Task<Result<Unit>> EnsureProofPluginAllowed(string userId, PluginManifest plugin);
 }

@@ -97,6 +97,32 @@ public class CheckScenarioTests : IAsyncLifetime
 
   private Task<int> PenaltiesOf(string userId) => _db.Penalties.CountAsync(p => p.UserId == userId);
 
+  // A stake the plan doesn't run is suspended, not removed: the money stake of a miss on a plan
+  // without stake.money is never charged. The plan is the one on the day the habit was due: a
+  // user who misses on Pro and drops to Free before the day is settled and delivered still pays.
+  [SkippableTheory]
+  [InlineData(true, 1)]  // Pro on Monday, its cancel took effect Tuesday morning
+  [InlineData(false, 0)] // Free all along
+  public async Task MoneyStake_FollowsThePlanOfTheDueDay(bool proOnMonday, int penalties)
+  {
+    Skip.If(_conn == null, SkipReason);
+    var (userId, charityId) = await SeedUser("UTC");
+    var habitId = await SeedHabit(userId, charityId, ["Monday"], "UTC");
+    if (proOnMonday) await Checks.SeedPlan(_db, userId, "pro", endsUtc: U(2026, 1, 6, 6));
+    var svc = Checks.Service(_db, new Checks.FreezeBase(0),
+      Checks.Setup(_db, new Checks.PlansWithout("free", "stake.money")));
+
+    await svc.OpenUpcoming(U(2026, 1, 5, 1));
+    // Settled and delivered on Wednesday, when the user is on Free either way.
+    (await svc.CloseDue(U(2026, 1, 7, 12))).Get().Should().Be(1);
+    await svc.DispatchEvents(U(2026, 1, 7, 12));
+
+    (await ChecksOf(habitId)).Single().Status.Should().Be(HabitCheckStatusData.Missed);
+    (await PenaltiesOf(userId)).Should().Be(penalties);
+    (await _db.CheckEvents.SingleAsync(e => e.HabitId == habitId)).DispatchedAtUtc.Should().NotBeNull(
+      "a suspended stake is not a failed delivery");
+  }
+
   // Created in Singapore, then the user is in San Francisco: Monday is Monday in SF.
   // Before checks, Singapore's Monday ended at Mon 08:00 SF and a 19:05 SF tap was rejected.
   [SkippableFact]
@@ -510,7 +536,7 @@ public class CheckScenarioTests : IAsyncLifetime
   private sealed class FlakyBinding : IStakeBinding
   {
     public int Calls;
-    public string BindingId => "flaky";
+    public StakeManifest Manifest { get; } = new() { Key = "flaky", Name = "Flaky" };
     public bool AppliesTo(CheckEventPrincipal e) => true;
 
     public Task<Result<Unit>> Deliver(CheckEventPrincipal e)
@@ -594,7 +620,20 @@ public class CheckScenarioTests : IAsyncLifetime
     b.Proof.Should().Be("manual");
     b.RoutineId.Should().BeNull();
 
-    res.Habits.Single(h => h.Id == bound.ToString()).Proof.Should().Be("strava");
+    // Free has no Strava: the binding stays stored but is suspended, and the NFC tag proves it.
+    var c = res.Habits.Single(h => h.Id == bound.ToString());
+    c.Proof.Should().Be("nfc");
+    c.SuspendedProof.Should().Be("strava");
+    b.SuspendedProof.Should().BeNull();
+    (await _db.ProofBindings.CountAsync(x => x.HabitId == bound)).Should().Be(1, "a downgrade never deletes a binding");
+
+    // An upgrade brings it back with nothing to resume.
+    await Checks.SeedPlan(_db, userId, "pro");
+    var pro = App.Modules.Habit.API.V1.HabitOverviewMapper.ToRes(
+      (await overview.GetOverview(new HabitOverviewSearch(userId, 10, 0), "skips", now)).Get());
+    var cPro = pro.Habits.Single(h => h.Id == bound.ToString());
+    cPro.Proof.Should().Be("strava");
+    cPro.SuspendedProof.Should().BeNull();
   }
 
   // A habit without a money stake has no charity: Today shows it without one beside a staked
@@ -825,6 +864,7 @@ public class CheckScenarioTests : IAsyncLifetime
     new NfcTagRepository(_db, NullLogger<NfcTagRepository>.Instance),
     new ProofBindingRepository(_db, NullLogger<ProofBindingRepository>.Instance),
     Checks.Settle,
+    Checks.Setup(_db),
     new NoTransaction());
 
   // Each habit gets its own streaks and week, across its versions: current counts Completed

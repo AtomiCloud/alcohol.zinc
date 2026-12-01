@@ -60,12 +60,12 @@ public class StravaIntegrationTests : IAsyncLifetime
   private StravaDayService Days() => new(Activities(), new CheckRepository(_db, NullLogger<CheckRepository>.Instance),
     new ProofBindingRepository(_db, NullLogger<ProofBindingRepository>.Instance),
     new ConfigurationRepository(_db, NullLogger<ConfigurationRepository>.Instance), Checks.Settle,
-    NullLogger<StravaDayService>.Instance);
+    Checks.Setup(_db), NullLogger<StravaDayService>.Instance);
 
   private StravaService Service() =>
     new(_api, Connections(), Activities(), Days(), NullLogger<StravaService>.Instance);
 
-  private async Task<string> SeedUser()
+  private async Task<string> SeedUser(string? plan = "pro")
   {
     var userId = $"user-{Guid.NewGuid():N}";
     var charityId = Guid.NewGuid();
@@ -73,6 +73,8 @@ public class StravaIntegrationTests : IAsyncLifetime
     _db.Charities.Add(new CharityData { Id = charityId, Name = $"Charity {charityId:N}" });
     _db.Configurations.Add(new ConfigurationData { UserId = userId, Timezone = "UTC", DefaultCharityId = charityId });
     await _db.SaveChangesAsync();
+    // Strava proof is part of Pro and Ultimate; null leaves the user on Free.
+    if (plan != null) await Checks.SeedPlan(_db, userId, plan);
     return userId;
   }
 
@@ -135,6 +137,29 @@ public class StravaIntegrationTests : IAsyncLifetime
     evidence.OccurredAtUtc.Should().Be(Morning);
     (await _db.HabitExecutions.CountAsync(e => e.HabitVersion!.HabitId == habitId)).Should().Be(1);
     _api.Fetches.Should().Equal([("access-1001", 555L), ("access-1001", 555L)]);
+  }
+
+  // On Free the Strava binding is suspended: kept, so an upgrade brings it back, but a run
+  // completes nothing. The habit is proven by Check in instead.
+  [SkippableFact]
+  public async Task FreePlan_StravaBindingIsKeptButSuspended()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var userId = await SeedUser(plan: null);
+    var habitId = await SeedStravaHabit(userId);
+    await Connect(userId, athleteId: 1002);
+    _api.Activities[556] = new StravaActivity { SportType = "Run", StartDate = Morning };
+
+    (await Service().Process(Activity("create", 556, 1002), Now)).IsSuccess().Should().BeTrue();
+
+    (await CheckOn(habitId))?.Status.Should().NotBe(HabitCheckStatusData.Done);
+    (await _db.HabitEvidence.CountAsync(e => e.HabitId == habitId)).Should().Be(0);
+    (await _db.ProofBindings.CountAsync(b => b.HabitId == habitId)).Should().Be(1);
+
+    // Upgrading needs no resume step: the next activity proves the habit again.
+    await Checks.SeedPlan(_db, userId, "pro");
+    (await Service().Process(Activity("update", 556, 1002), Now)).IsSuccess().Should().BeTrue();
+    (await CheckOn(habitId))!.Status.Should().Be(HabitCheckStatusData.Done);
   }
 
   [SkippableFact]

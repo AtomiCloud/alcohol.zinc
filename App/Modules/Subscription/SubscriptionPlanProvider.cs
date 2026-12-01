@@ -43,7 +43,8 @@ public class SubscriptionPlanProvider(IOptionsMonitor<SubscriptionOption> option
         [EntitlementKeys.FreezeBase] = t.FreezeBase,
         [Domain.Protection.FreezePolicies.StarterFreezesKey] = t.FreezeStarter
       },
-      GracePeriodDays = opt.GracePeriodDays
+      GracePeriodDays = opt.GracePeriodDays,
+      Features = t.Features.ToHashSet()
     };
   }
 }

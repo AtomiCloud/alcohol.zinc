@@ -86,6 +86,10 @@ public class CheckEventData
 
   [MaxLength(1024)]
   public string? LastError { get; set; }
+
+  // The plan on the day the habit was due: the stakes delivered follow it.
+  [MaxLength(64)]
+  public string? Tier { get; set; }
 }
 
 public class CheckEventDeliveryData

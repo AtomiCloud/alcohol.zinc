@@ -352,7 +352,8 @@ public class CheckRepository(MainDbContext db, ILogger<CheckRepository> logger) 
         Outcome = status,
         ExecutionId = execution.Id,
         CreatedAtUtc = settledAt,
-        NextAttemptAtUtc = settledAt
+        NextAttemptAtUtc = settledAt,
+        Tier = cmd.Tier
       });
 
       await db.SaveChangesAsync();

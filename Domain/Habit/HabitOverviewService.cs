@@ -3,6 +3,7 @@ using Domain.Allowance;
 using Domain.Charity;
 using Domain.Check;
 using Domain.Configuration;
+using Domain.Entitlement;
 using Domain.Exceptions;
 using Domain.NfcTag;
 using Domain.Proof;
@@ -23,6 +24,7 @@ public class HabitOverviewService(
   INfcTagRepository nfcTagRepository,
   IProofBindingRepository proofBindingRepository,
   ICheckSettlePolicy settlePolicy,
+  IEffectiveSetup setup,
   ITransactionManager tm
 ) : IHabitOverviewService
 {
@@ -87,16 +89,18 @@ public class HabitOverviewService(
             }, Errors.MapNone)
         )
         .ThenAwait(ctx6 => proofBindingRepository.ListPluginKeys(search.UserId)
-          .Then(bound => new {
-              ctx6.habits,
-              ctx6.userTz,
-              ctx6.debtsByHabit,
-              ctx6.totalDebt,
-              ctx6.usedSkip,
-              ctx6.totalSkip,
-              ctx6.tagged,
-              bound
-            }, Errors.MapNone)
+          .ThenAwait(bound => setup.PlanAt(search.UserId, nowUtc)
+            .Then(plan => new {
+                ctx6.habits,
+                ctx6.userTz,
+                ctx6.debtsByHabit,
+                ctx6.totalDebt,
+                ctx6.usedSkip,
+                ctx6.totalSkip,
+                ctx6.tagged,
+                bound,
+                plan
+              }, Errors.MapNone))
         )
         .ThenAwait(async ctx =>
         {
@@ -118,7 +122,10 @@ public class HabitOverviewService(
               foreach (var hv in ctx.habits)
               {
                 var check = b.checks.GetValueOrDefault(hv.HabitId);
-                var boundPlugin = ctx.bound.GetValueOrDefault(hv.HabitId);
+                var stored = ctx.bound.GetValueOrDefault(hv.HabitId);
+                // A binding the plan doesn't run stays stored; the habit is proven as if unbound.
+                var suspended = stored != null && !setup.ProofRuns(ctx.plan, stored) ? stored : null;
+                var boundPlugin = suspended == null ? stored : null;
                 var tagged = ctx.tagged.Contains(hv.HabitId);
                 acc = acc
                   .ThenAwait(list => BuildItem(hv, search.UserId, ctx.userTz, today,
@@ -126,7 +133,7 @@ public class HabitOverviewService(
                     ctx.debtsByHabit.TryGetValue(hv.HabitId, out var ds) ? ds : [],
                     // A bound plugin (strava) wins over an NFC tag; Check in is always available too.
                     boundPlugin ?? (tagged ? NfcProof : CheckService.ManualProof),
-                    check != null && settlePolicy.CanUndo(check.Record, boundPlugin, tagged, utcNow))
+                    check != null && settlePolicy.CanUndo(check.Record, boundPlugin, tagged, utcNow), suspended)
                     .Then(item => { list.Add(item); return list; }, Errors.MapNone));
               }
               return await acc
@@ -152,7 +159,8 @@ public class HabitOverviewService(
             CheckPrincipal? check,
             List<HabitDebtItem> debtsForHabit,
             string proof,
-            bool canUndo)
+            bool canUndo,
+            string? suspendedProof)
           {
             if (habitPrincipal == null || habitPrincipal.UserId != userId)
               return Task.FromResult<Result<HabitOverviewItem>>(
@@ -178,7 +186,8 @@ public class HabitOverviewService(
                   habitPrincipal.Record.RoutineId,
                   habitPrincipal.Record.SortOrder,
                   hv.Record.HabitTime?.ToString("HH:mm", null),
-                  canUndo
+                  canUndo,
+                  suspendedProof
                 ), Errors.MapNone);
           }
         })

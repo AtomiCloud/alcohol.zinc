@@ -199,6 +199,10 @@ namespace App.Migrations
                     b.Property<byte>("Outcome")
                         .HasColumnType("smallint");
 
+                    b.Property<string>("Tier")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasMaxLength(32)

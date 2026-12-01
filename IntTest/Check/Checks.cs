@@ -5,6 +5,7 @@ using App.Modules.Penalty.Data;
 using App.Modules.Protection;
 using App.Modules.Protection.Data;
 using App.Modules.Subscription;
+using App.Modules.Subscription.Data;
 using App.Modules.Vacation.Data;
 using App.StartUp.Database;
 using App.StartUp.Options;
@@ -12,7 +13,9 @@ using App.StartUp.Registry;
 using CSharp_Result;
 using Domain.Check;
 using Domain.Entitlement;
+using Domain.Proof;
 using Domain.Protection;
+using Domain.Strava;
 using Domain.Subscription;
 using IntTest.Penalty;
 using Microsoft.Extensions.Configuration;
@@ -32,6 +35,10 @@ public static class Checks
     => Service(db, new FreezeBase(NoCap), extra);
 
   public static CheckService Service(MainDbContext db, ISubscriptionService plan, params IStakeBinding[] extra)
+    => Service(db, plan, Setup(db), extra);
+
+  public static CheckService Service(MainDbContext db, ISubscriptionService plan, IEffectiveSetup setup,
+    params IStakeBinding[] extra)
   {
     var repo = new CheckRepository(db, NullLogger<CheckRepository>.Instance);
     var vacations = new VacationRepository(db, NullLogger<VacationRepository>.Instance);
@@ -40,8 +47,34 @@ public static class Checks
       new PenaltyStakeBinding(repo, new PenaltyRepository(db, NullLogger<PenaltyRepository>.Instance)),
       .. extra
     ];
-    return new CheckService(repo, vacations, FreezeCap(db, plan), bindings, Settle,
+    return new CheckService(repo, vacations, FreezeCap(db, plan), new StakeRegistry(bindings), setup, Settle,
       NullLogger<CheckService>.Instance);
+  }
+
+  // The real resolver: the user's stored subscription row and the shipped plans. No row is Free.
+  public static IEffectiveSetup Setup(MainDbContext db, ISubscriptionPlanProvider? plans = null) =>
+    new EffectiveSetup(new SubscriptionRepository(db, NullLogger<SubscriptionRepository>.Instance), plans ?? Plans,
+      new ProofPluginRegistry([new ManualProofPlugin(), new StravaProofPlugin(null!)]));
+
+  // The shipped plans with one feature taken off one tier, for features no shipped plan lacks yet.
+  public sealed class PlansWithout(string tier, string feature) : ISubscriptionPlanProvider
+  {
+    public Result<SubscriptionPlan> GetPlan(string t) => Plans.GetPlan(t)
+      .Then(p => t == tier ? p with { Features = p.Features.Where(f => f != feature).ToHashSet() } : p,
+        Errors.MapNone);
+  }
+
+  // A paid plan for the user, active from 2000 to 2100 so any test clock falls inside it.
+  // Pass an end and cancel to have the plan end then.
+  public static async Task SeedPlan(MainDbContext db, string userId, string tier, DateTime? endsUtc = null)
+  {
+    db.UserSubscriptions.Add(new UserSubscriptionData
+    {
+      UserId = userId, Tier = tier, Status = (int)SubscriptionStatus.Active,
+      PeriodStart = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+      PeriodEnd = endsUtc ?? new DateTime(2100, 1, 1, 0, 0, 0, DateTimeKind.Utc), CancelAtPeriodEnd = endsUtc != null
+    });
+    await db.SaveChangesAsync();
   }
 
   // The default settings: Strava-bound habits settle 2 hours after local midnight.

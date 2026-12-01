@@ -1,7 +1,9 @@
 using CSharp_Result;
+using Domain.Entitlement;
 using Domain.Exceptions;
 using Domain.Habit;
 using Domain.Protection;
+using Domain.Subscription;
 using Domain.Vacation;
 using Microsoft.Extensions.Logging;
 
@@ -11,7 +13,8 @@ public class CheckService(
   ICheckRepository repo,
   IVacationRepository vacationRepo,
   IFreezeCapService freezeCap,
-  IEnumerable<IStakeBinding> bindings,
+  IStakeRegistry stakes,
+  IEffectiveSetup setup,
   ICheckSettlePolicy settlePolicy,
   ILogger<CheckService> logger
 ) : ICheckService
@@ -80,6 +83,9 @@ public class CheckService(
         // when something is actually missing, so a fully recorded day never spends a freeze.
         var missing = group.Any(c => !recorded.Contains(c.Id));
         var status = missing ? await ProtectionFor(userId, date) : CheckStatus.Missed;
+        // The plan of the day the habit was due goes with the settle, so the stakes it runs
+        // don't change if the user drops to Free before they are delivered.
+        var tier = ((SubscriptionPlan)await setup.PlanAt(userId, group.Min(c => c.Record.DeadlineUtc))).Tier;
         foreach (var c in group)
         {
           var outcome = (SettleOutcome?)await repo.Settle(new SettleCheck
@@ -94,7 +100,8 @@ public class CheckService(
               CheckStatus.Frozen => "freeze",
               _ => "scheduler"
             },
-            SettledAtUtc = nowUtc
+            SettledAtUtc = nowUtc,
+            Tier = tier
           });
           if (outcome is { Adopted: false }) settled.Add(new SettledCheck(c.HabitId, date, status));
         }
@@ -129,12 +136,22 @@ public class CheckService(
     {
       try
       {
-        foreach (var binding in bindings.Where(b => b.AppliesTo(ev)))
+        var plan = (SubscriptionPlan)await setup.PlanOf(ev.UserId, ev.Tier);
+        foreach (var stake in stakes.List().Where(b => b.AppliesTo(ev)))
         {
-          if ((bool)await repo.HasDelivery(ev.Id, binding.BindingId)) continue;
-          var delivered = await binding.Deliver(ev);
+          var key = stake.Manifest.Key;
+          // Suspended by the plan of the day: kept on the habit, not delivered for this day.
+          if (!plan.Allows(stake.Manifest.Feature))
+          {
+            logger.LogInformation("Stake {Stake} suspended on plan {Tier} for check event {EventId}", key, plan.Tier,
+              ev.Id);
+            continue;
+          }
+
+          if ((bool)await repo.HasDelivery(ev.Id, key)) continue;
+          var delivered = await stake.Deliver(ev);
           if (delivered.IsFailure()) throw delivered.FailureOrDefault();
-          await repo.RecordDelivery(ev.Id, binding.BindingId);
+          await repo.RecordDelivery(ev.Id, key);
         }
 
         await repo.MarkDispatched(ev.Id, nowUtc);

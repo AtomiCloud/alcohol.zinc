@@ -331,7 +331,8 @@ public class FriendStakeIntegrationTests : IAsyncLifetime
       binding.AppliesTo(e).Should().Be(status == CheckStatus.Missed, status.ToString());
     }
 
-    binding.BindingId.Should().Be("friends");
+    binding.Manifest.Key.Should().Be("friends");
+    binding.Manifest.Feature.Should().Be("stake.friends");
   }
 
   [SkippableFact]

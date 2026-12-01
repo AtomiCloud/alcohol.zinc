@@ -48,11 +48,38 @@ public interface ICheckService
   Task<Result<List<SettledCheck>>> MoveToTimezone(string userId, DateTime? nowUtc = null);
 }
 
-// A stake plugin instance attached to a habit's routine. Delivery must be idempotent per
-// (event, binding); the dispatcher records each delivery so it fires at most once.
+// What a stake tells the registry and the dispatcher about itself. Key names its deliveries
+// (penalty, friends); Feature is the plan feature that runs it (stake.money); null means every plan.
+public record StakeManifest
+{
+  public required string Key { get; init; }
+  public required string Name { get; init; }
+  public string? Feature { get; init; }
+}
+
+// A stake plugin: what happens when a habit is missed. Delivery must be idempotent per
+// (event, stake); the dispatcher records each delivery so it fires at most once. Losing the
+// streak is core logic, not a stake.
 public interface IStakeBinding
 {
-  string BindingId { get; }
+  StakeManifest Manifest { get; }
   bool AppliesTo(CheckEventPrincipal e);
   Task<Result<Unit>> Deliver(CheckEventPrincipal e);
+}
+
+public interface IStakeRegistry
+{
+  IReadOnlyList<IStakeBinding> List();
+  IStakeBinding? Get(string key);
+}
+
+// Every IStakeBinding registered in DI. Adding a stake is a class plus one registration.
+public class StakeRegistry(IEnumerable<IStakeBinding> stakes) : IStakeRegistry
+{
+  // Duplicate keys throw here, at startup, rather than sharing one delivery record.
+  private readonly Dictionary<string, IStakeBinding> _byKey = stakes.ToDictionary(s => s.Manifest.Key);
+
+  public IReadOnlyList<IStakeBinding> List() => [.. _byKey.Values.OrderBy(s => s.Manifest.Key)];
+
+  public IStakeBinding? Get(string key) => _byKey.GetValueOrDefault(key);
 }

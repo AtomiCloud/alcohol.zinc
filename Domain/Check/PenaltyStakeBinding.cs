@@ -9,7 +9,7 @@ namespace Domain.Check;
 // Pending penalty for its execution (idempotent on the execution id).
 public class PenaltyStakeBinding(ICheckRepository repo, IPenaltyRepository penaltyRepo) : IStakeBinding
 {
-  public string BindingId => "penalty";
+  public StakeManifest Manifest { get; } = new() { Key = "penalty", Name = "Money", Feature = "stake.money" };
 
   public bool AppliesTo(CheckEventPrincipal e) => e.Outcome == CheckStatus.Missed && e.ExecutionId != null;
 

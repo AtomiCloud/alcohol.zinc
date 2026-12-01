@@ -71,11 +71,11 @@ public class StravaTests
   }
 
   [Fact]
-  public void Manifest_NeedsProAndListsEverySportType()
+  public void Manifest_NeedsStravaFeatureAndListsEverySportType()
   {
     var manifest = new StravaProofPlugin(new NoConnections()).Manifest;
 
-    manifest.MinTier.Should().Be("pro");
+    manifest.Feature.Should().Be("proof.strava");
     using var schema = JsonDocument.Parse(manifest.SettingsSchema);
     schema.RootElement.GetProperty("properties").GetProperty("sportTypes").GetProperty("items")
       .GetProperty("enum").GetArrayLength().Should().Be(StravaProofPlugin.SportTypes.Length);

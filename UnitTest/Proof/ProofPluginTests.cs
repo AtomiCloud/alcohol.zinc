@@ -27,7 +27,7 @@ public class ProofPluginTests
   {
     public override PluginManifest Manifest { get; } = new()
     {
-      Key = "run", Name = "Run", Version = 1, Platforms = ["ios"], SettingsSchema = "{}", MinTier = "pro"
+      Key = "run", Name = "Run", Version = 1, Platforms = ["ios"], SettingsSchema = "{}", Feature = "proof.run"
     };
 
     protected override Dictionary<string, string[]> Validate(RunSettings settings) =>
@@ -94,8 +94,9 @@ public class ProofPluginTests
   [Theory]
   [InlineData("free", false)]
   [InlineData("pro", true)]
-  [InlineData("ultimate", true)] // a pricier plan counts as "at least pro"
-  public async Task EnsureProofPluginAllowed_ComparesPlansByPrice(string tier, bool allowed)
+  [InlineData("ultimate", true)]
+  [InlineData("cheap", true)] // a cheaper plan that has the feature: the plan's features decide, not its price
+  public async Task EnsureProofPluginAllowed_FollowsThePlansFeatures(string tier, bool allowed)
   {
     var entitlements = new EntitlementService(new FakeSubscriptionService(tier, 0), null!, null!,
       new PricedPlans());
@@ -108,7 +109,7 @@ public class ProofPluginTests
   }
 
   [Fact]
-  public async Task EnsureProofPluginAllowed_WithoutMinTier_AllowsEveryTier()
+  public async Task EnsureProofPluginAllowed_WithoutFeature_AllowsEveryTier()
   {
     var entitlements = new EntitlementService(new FakeSubscriptionService("free", 0), null!, null!,
       new PricedPlans());
@@ -120,14 +121,16 @@ public class ProofPluginTests
 
   private sealed class PricedPlans : ISubscriptionPlanProvider
   {
-    private static readonly Dictionary<string, long> Cents = new() { ["free"] = 0, ["pro"] = 499, ["ultimate"] = 799 };
+    private static readonly Dictionary<string, long> Cents =
+      new() { ["free"] = 0, ["cheap"] = 100, ["pro"] = 499, ["ultimate"] = 799 };
 
     public Result<SubscriptionPlan> GetPlan(string tier) => new SubscriptionPlan
     {
       Tier = tier,
       Price = new Money(Cents[tier] / 100m, Currency.FromCode("USD")),
       Caps = new Dictionary<string, int>(),
-      GracePeriodDays = 7
+      GracePeriodDays = 7,
+      Features = (tier == "free" ? Array.Empty<string>() : ["proof.run"]).ToHashSet()
     };
   }
 }
