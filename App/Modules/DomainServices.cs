@@ -88,6 +88,9 @@ public static class DomainServices
     s.AddScoped<IHabitService, HabitService>()
       .AutoTrace<IHabitService>();
 
+    s.AddScoped<IHabitPauseService, HabitPauseService>()
+      .AutoTrace<IHabitPauseService>();
+
     s.AddScoped<IHabitRepository, HabitRepository>()
       .AutoTrace<IHabitRepository>();
 

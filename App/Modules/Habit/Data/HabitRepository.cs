@@ -49,7 +49,10 @@ namespace App.Modules.Habit.Data
         {
             try
             {
-                var count = await db.Habits.AsNoTracking().Where(x => x.UserId == userId && x.DeletedAt == null).CountAsync();
+                // Paused habits don't count: they make room for the plan's limit.
+                var count = await db.Habits.AsNoTracking()
+                    .Where(x => x.UserId == userId && x.DeletedAt == null && !x.Paused)
+                    .CountAsync();
                 return count;
             }
             catch (Exception e)
@@ -389,6 +392,71 @@ namespace App.Modules.Habit.Data
             catch (Exception e)
             {
                 logger.LogError(e, "Failed to update habit version for HabitId: {HabitId}", habitId);
+                await transaction.RollbackAsync();
+                throw;
+            }
+        }
+
+        public async Task<Result<int>> Pause(string userId, IReadOnlyList<Guid> habitIds, DateOnly streakResetOn)
+        {
+            try
+            {
+                var ids = habitIds.ToList();
+                var count = await db.Habits
+                    .Where(h => h.UserId == userId && ids.Contains(h.Id) && h.DeletedAt == null && !h.Paused)
+                    .ExecuteUpdateAsync(h => h
+                        .SetProperty(x => x.Paused, true)
+                        .SetProperty(x => x.StreakResetOn, streakResetOn));
+                logger.LogInformation("Paused {Count} habit(s) for UserId: {UserId}", count, userId);
+                return count;
+            }
+            catch (Exception e)
+            {
+                logger.LogError(e, "Failed pausing habits for UserId: {UserId}", userId);
+                throw;
+            }
+        }
+
+        public async Task<Result<HabitPrincipal?>> Resume(string userId, Guid habitId, Quota habits)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            try
+            {
+                // Count and resume under the user's lock, like Create, so two resumes can't both fit.
+                await db.Database.LockUser(userId);
+                var live = db.Habits.AsNoTracking()
+                    .Where(h => h.Id == habitId && h.UserId == userId && h.DeletedAt == null);
+                var paused = await live.Select(h => (bool?)h.Paused).FirstOrDefaultAsync();
+                if (paused == null)
+                {
+                    await transaction.RollbackAsync();
+                    return (HabitPrincipal?)null;
+                }
+
+                if (paused.Value)
+                {
+                    if ((await CountHabitsForUser(userId)).Get() >= habits.Limit)
+                    {
+                        await transaction.RollbackAsync();
+                        return new TierInsufficient(habits.Tier, habits.Key, habits.Limit).ToException();
+                    }
+                    await live.ExecuteUpdateAsync(h => h.SetProperty(x => x.Paused, false));
+                }
+
+                var habit = await live.FirstAsync();
+                await transaction.CommitAsync();
+                return habit.ToPrincipal();
+            }
+            catch (Exception e) when (UserLock.IsLockTimeout(e))
+            {
+                logger.LogWarning("Resume habit for UserId: {UserId} timed out waiting for the user's lock", userId);
+                await transaction.RollbackAsync();
+                db.ChangeTracker.Clear();
+                return new UserBusyException(userId);
+            }
+            catch (Exception e)
+            {
+                logger.LogError(e, "Failed resuming HabitId: {HabitId} for UserId: {UserId}", habitId, userId);
                 await transaction.RollbackAsync();
                 throw;
             }

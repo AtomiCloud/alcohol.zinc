@@ -22,6 +22,9 @@ public class UserSubscriptionData
   [MaxLength(32)]
   public string? NextTier { get; set; }
 
+  // Habits to keep active when the scheduled downgrade or cancel lands; null = the oldest.
+  public List<Guid>? KeepHabitIds { get; set; }
+
 
   // Intent id of an in-flight charge attempt only; cleared once the charge settles.
   [MaxLength(256)]

@@ -27,6 +27,11 @@ public static class SubscriptionMapper
       .ToList();
   }
 
+  public static DowngradePreviewRes ToRes(this Domain.Habit.DowngradePreview p) =>
+    new(p.Tier, p.HabitsMax == int.MaxValue ? null : p.HabitsMax,
+      p.Habits.Select(h => new DowngradeHabitRes(h.HabitId, h.Task, h.Keep, h.CurrentStreak, h.SuspendedProof))
+        .ToList());
+
   // No subscription row (or one that grants nothing) presents as the free tier.
   public static SubscriptionRes ToFreeRes(string userId)
   {

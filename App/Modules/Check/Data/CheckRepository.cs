@@ -28,7 +28,7 @@ public class CheckRepository(MainDbContext db, ILogger<CheckRepository> logger) 
                   from c in cs.DefaultIfEmpty()
                   join b in db.ProofBindings on h.Id equals b.HabitId into bs
                   from b in bs.DefaultIfEmpty()
-                  where h.Enabled && h.DeletedAt == null
+                  where h.Enabled && !h.Paused && h.DeletedAt == null
                   select new
                   {
                     h.Id,

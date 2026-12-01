@@ -8,6 +8,30 @@ public record ChangeTierReq(
   string Tier
 );
 
+// The habits to keep active when the scheduled downgrade or cancel lands.
+public record KeepHabitsReq(
+  List<Guid> HabitIds
+);
+
+public record KeepHabitsRes(
+  List<Guid> HabitIds
+);
+
+// What dropping to Tier does to the user's live habits, oldest first.
+public record DowngradePreviewRes(
+  string Tier,
+  int? HabitsMax, // null when unlimited
+  List<DowngradeHabitRes> Habits
+);
+
+public record DowngradeHabitRes(
+  Guid HabitId,
+  string Task,
+  bool Keep,               // stays active (the saved choice, then the oldest); otherwise it is paused
+  int CurrentStreak,       // lost when the habit is paused
+  string? SuspendedProof   // its proof the new plan doesn't run ("strava"); it falls back to Check in
+);
+
 public record SubscriptionCtaRes(
   string Variant,
   string Tier

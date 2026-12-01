@@ -67,6 +67,23 @@ public class StreakRepository(MainDbContext db, ILogger<StreakRepository> logger
     }
   }
 
+  public async Task<Result<Dictionary<Guid, DateOnly>>> GetStreakResets(IReadOnlyCollection<Guid> habitIds)
+  {
+    try
+    {
+      var rows = await db.Habits.AsNoTracking()
+        .Where(h => habitIds.Contains(h.Id) && h.StreakResetOn != null)
+        .Select(h => new { h.Id, h.StreakResetOn })
+        .ToListAsync();
+      return rows.ToDictionary(r => r.Id, r => r.StreakResetOn!.Value);
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "GetStreakResets failed for {Count} habits", habitIds.Count);
+      throw;
+    }
+  }
+
   public async Task<Result<List<Domain.Habit.HabitDebtItem>>> GetOpenDebtsForHabit(Guid habitId)
   {
     try

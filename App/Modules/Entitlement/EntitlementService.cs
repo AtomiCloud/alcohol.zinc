@@ -19,6 +19,10 @@ public class EntitlementService(
 ) : IEntitlementService
 {
   public Task<Result<Quota>> HabitQuota(string userId) => this.Quota(userId, EntitlementKeys.HabitsMax);
+  public Task<Result<Quota>> HabitQuotaFor(string tier) =>
+    subscription.GetLimitForTier(tier, EntitlementKeys.HabitsMax)
+      .Then(limit => new Quota(tier, EntitlementKeys.HabitsMax, limit), Errors.MapNone);
+
   public Task<Result<Quota>> SkipQuota(string userId) => this.Quota(userId, EntitlementKeys.SkipsMonthly);
 
   public Task<Result<Quota>> VacationWindowQuota(string userId) =>

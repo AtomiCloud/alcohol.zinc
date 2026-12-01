@@ -24,6 +24,8 @@ public class SubscriptionController(
   IAuthHelper authHelper,
   SubscribeReqValidator subscribeValidator,
   ChangeTierReqValidator changeTierValidator,
+  KeepHabitsReqValidator keepHabitsValidator,
+  Domain.Habit.IHabitPauseService habitPause,
   WebHandoffReqValidator webHandoffValidator,
   Microsoft.Extensions.Options.IOptionsMonitor<SubscriptionOption> subscriptionOptions,
   ISubscriptionPlanProvider plans,
@@ -90,6 +92,33 @@ public class SubscriptionController(
     var result = await this.GuardAsync(userId)
       .ThenAwait(_ => managementService.Cancel(userId))
       .Then(sub => EffectiveSubscription.Resolve(sub, plans, now)?.ToRes() ?? SubscriptionMapper.ToFreeRes(userId), Errors.MapNone);
+
+    return this.ReturnResult(result);
+  }
+
+  // What dropping to tier does to the user's habits: which stay within its limit and which are
+  // paused, the streak each paused one loses, and the proofs it suspends.
+  [Authorize, HttpGet("{userId}/downgrade-preview")]
+  public async Task<ActionResult<DowngradePreviewRes>> DowngradePreview(string userId, [FromQuery] string tier)
+  {
+    var result = await this.GuardAsync(userId)
+      .ThenAwait(_ => changeTierValidator.ValidateAsyncResult(new ChangeTierReq(tier), "Invalid tier"))
+      .ThenAwait(r => habitPause.Preview(userId, r.Tier))
+      .Then(p => p.ToRes(), Errors.MapNone);
+
+    return this.ReturnResult(result);
+  }
+
+  // Saves the habits to keep active when the scheduled downgrade or cancel lands (the rest are
+  // paused then). 400 when nothing is scheduled, a habit isn't a live one of the user's, or there
+  // are more than the new plan allows. Undoing the downgrade clears the choice.
+  [Authorize, HttpPut("{userId}/keep-habits")]
+  public async Task<ActionResult<KeepHabitsRes>> KeepHabits(string userId, [FromBody] KeepHabitsReq req)
+  {
+    var result = await this.GuardAsync(userId)
+      .ThenAwait(_ => keepHabitsValidator.ValidateAsyncResult(req, "Invalid KeepHabitsReq"))
+      .ThenAwait(r => habitPause.SaveKeep(userId, r.HabitIds))
+      .Then(ids => new KeepHabitsRes(ids), Errors.MapNone);
 
     return this.ReturnResult(result);
   }

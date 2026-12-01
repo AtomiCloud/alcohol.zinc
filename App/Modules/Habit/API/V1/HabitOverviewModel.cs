@@ -29,7 +29,8 @@ public record HabitOverviewHabitRes(
   int SortOrder,                  // position in the user's habit list; habits come in this order
   string? HabitTime,              // "HH:mm" or null: when the user plans to do it
   bool CanUndo,                   // today's Done was tapped in the app and the day hasn't settled: it can be undone
-  string? SuspendedProof          // stored proof the plan doesn't run ("strava" on Free), kept for an upgrade; else null
+  string? SuspendedProof,         // stored proof the plan doesn't run ("strava" on Free), kept for an upgrade; else null
+  bool Paused                     // no checks and not counted toward the plan's habit limit; resume to bring it back
 );
 
 public record StakeRes(decimal Amount, string Currency);

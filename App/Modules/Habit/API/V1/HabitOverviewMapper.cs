@@ -35,7 +35,8 @@ public static class HabitOverviewMapper
       i.SortOrder,
       i.HabitTime,
       i.CanUndo,
-      i.SuspendedProof
+      i.SuspendedProof,
+      i.Paused
     );
   }
 

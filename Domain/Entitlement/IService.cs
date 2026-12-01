@@ -7,6 +7,8 @@ public interface IEntitlementService
 {
   // The counted limits; the writing repository enforces each one (see Quota).
   Task<Result<Quota>> HabitQuota(string userId);
+  // The habit limit of a given plan, e.g. the one a scheduled downgrade lands on.
+  Task<Result<Quota>> HabitQuotaFor(string tier);
   Task<Result<Quota>> SkipQuota(string userId);
   Task<Result<Quota>> VacationWindowQuota(string userId);
   // Not counted: the longest single vacation, in days (both ends included).

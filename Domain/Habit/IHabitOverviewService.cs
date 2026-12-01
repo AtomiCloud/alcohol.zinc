@@ -31,7 +31,9 @@ public record HabitOverviewItem
   bool CanUndo,
   // The stored proof the user's plan doesn't run ("strava" on Free); Proof is then what runs
   // instead. Null when nothing is suspended. An upgrade brings it back.
-  string? SuspendedProof
+  string? SuspendedProof,
+  // Paused (by a plan drop or the user): no checks, not counted toward the habit limit.
+  bool Paused
 );
 
 public record HabitOverviewSearch(string UserId, int Limit, int Skip);

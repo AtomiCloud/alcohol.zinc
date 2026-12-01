@@ -26,6 +26,10 @@ public record UserSubscriptionRecord
   // Pending downgrade target, applied when the period rolls (never mid-period).
   public string? NextTier { get; init; }
 
+  // The habits the user keeps active when the scheduled downgrade or cancel lands; null means
+  // the oldest that fit. Cleared once applied.
+  public IReadOnlyList<Guid>? KeepHabitIds { get; init; }
+
   // Airwallex intent id of an IN-FLIGHT (not yet succeeded) charge attempt only.
   // Cleared on Activate/RollPeriod so a settled period's intent can never be
   // reconciled as payment for a later charge (which would renew for free).

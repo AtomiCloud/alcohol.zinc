@@ -20,6 +20,15 @@ namespace App.Modules.Habit.Data
         // new code always sets it.
         public Guid? RoutineId { get; set; }
 
+        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+        // Paused (by a plan drop or by the user): no checks, not counted toward HabitsMax. Kept
+        // with its setup; it can be resumed while the plan has room.
+        public bool Paused { get; set; }
+
+        // Pausing ends the streak: completions on or before this local date don't count toward it.
+        public DateOnly? StreakResetOn { get; set; }
+
         // Soft delete
         public DateTime? DeletedAt { get; set; }
 

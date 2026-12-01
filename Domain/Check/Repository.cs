@@ -11,7 +11,7 @@ public record SettleOutcome(HabitExecutionPrincipal Execution, bool Adopted);
 
 public interface ICheckRepository
 {
-  // Enabled, non-deleted habits with their current version and the user's timezone.
+  // Enabled, unpaused, non-deleted habits with their current version and the user's timezone.
   // Filter by user and/or habit ids; both null means every enabled habit (scheduler only).
   Task<Result<List<SchedulableHabit>>> ListSchedulableHabits(string? userId, List<Guid>? habitIds);
 
