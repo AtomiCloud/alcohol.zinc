@@ -17,6 +17,7 @@ public class SubscriptionManagementService(
   IFreezeCapService freezeCap,
   IVacationService vacations,
   Habit.IHabitPauseService habitPause,
+  ISubscriptionEventRepository events,
   ILogger<SubscriptionManagementService> logger
 ) : ISubscriptionManagementService
 {
@@ -50,9 +51,14 @@ public class SubscriptionManagementService(
     {
       // Re-subscribing the same tier after a pending cancel = un-cancel, free of charge.
       if (effective.Record.CancelAtPeriodEnd)
-        return await repo.SetCancelAtPeriodEnd(effective.Id, false)
+      {
+        var uncancelled = await repo.SetCancelAtPeriodEnd(effective.Id, false)
           .ThenAwait(_ => repo.GetByUserId(userId))
           .Then(s => s!, Errors.MapNone);
+        if (uncancelled.IsSuccess())
+          await this.Log(userId, SubscriptionEventTypes.ChangeUndone, now, tier, tier);
+        return uncancelled;
+      }
 
       return new AlreadySubscribedException(effective.Record.Tier, tier);
     }
@@ -147,6 +153,7 @@ public class SubscriptionManagementService(
       var flipped = await repo.Activate(rowId, tier, periodStart, periodEnd, now);
       if (!flipped.IsSuccess()) return flipped.FailureOrDefault()!;
       if (!flipped.Get()) return new SubscriptionBusyException(userId);
+      await this.Log(userId, SubscriptionEventTypes.Upgraded, now, existing!.Record.Tier, tier, chargeAmount);
       await this.GrantFreezes(userId, newPurchase: false);
       return await repo.GetByUserId(userId).Then(s => s!, Errors.MapNone);
     }
@@ -196,6 +203,8 @@ public class SubscriptionManagementService(
 
     // Only after a successful activation: an upgrade adds the unclaimed starter freezes, a new
     // purchase also restarts weekly earning.
+    await this.Log(userId, isTierSwitch ? SubscriptionEventTypes.Upgraded : SubscriptionEventTypes.Subscribed, now,
+      isTierSwitch ? existing!.Record.Tier : SubscriptionService.FreeTier, tier, chargeAmount, intent.Id, chargeKey);
     await this.GrantFreezes(userId, newPurchase: !isTierSwitch);
 
     var result = await repo.GetByUserId(userId).Then(s => s!, Errors.MapNone);
@@ -218,8 +227,12 @@ public class SubscriptionManagementService(
       .ThenAwait(_ => repo.GetByUserId(userId))
       .Then(s => s!, Errors.MapNone);
     if (cancelled.IsSuccess())
+    {
+      await this.Log(userId, SubscriptionEventTypes.CancelScheduled, now, existing.Record.Tier,
+        SubscriptionService.FreeTier);
       await notifier.NotifySubscriptionChanged(
         userId, existing.Record.Tier, SubscriptionService.FreeTier, existing.Record.PeriodEnd);
+    }
     return cancelled;
   }
 
@@ -254,6 +267,7 @@ public class SubscriptionManagementService(
         if (!uncancel.IsSuccess()) return uncancel.FailureOrDefault()!;
       }
 
+      await this.Log(userId, SubscriptionEventTypes.ChangeUndone, now, tier, tier);
       return await repo.GetByUserId(userId).Then(s => s!, Errors.MapNone);
     }
 
@@ -278,7 +292,10 @@ public class SubscriptionManagementService(
 
     var scheduled = await repo.GetByUserId(userId).Then(s => s!, Errors.MapNone);
     if (scheduled.IsSuccess())
+    {
+      await this.Log(userId, SubscriptionEventTypes.DowngradeScheduled, DateTime.UtcNow, existing.Record.Tier, tier);
       await notifier.NotifySubscriptionChanged(userId, existing.Record.Tier, tier, existing.Record.PeriodEnd);
+    }
     return scheduled;
   }
 
@@ -337,6 +354,7 @@ public class SubscriptionManagementService(
     {
       var cancelled = await repo.MarkCancelled(sub.Id);
       if (!cancelled.IsSuccess()) return cancelled.FailureOrDefault()!;
+      await this.Log(rec.UserId, SubscriptionEventTypes.Cancelled, nowUtc, rec.Tier, SubscriptionService.FreeTier);
       await this.DropToFree(rec.UserId);
       return 1;
     }
@@ -353,6 +371,7 @@ public class SubscriptionManagementService(
     {
       var lapsed = await repo.MarkCancelled(sub.Id);
       if (!lapsed.IsSuccess()) return lapsed.FailureOrDefault()!;
+      await this.Log(rec.UserId, SubscriptionEventTypes.Lapsed, nowUtc, rec.Tier, SubscriptionService.FreeTier);
       await this.DropToFree(rec.UserId);
       await notifier.NotifySubscriptionEnded(rec.UserId, rec.Tier, nowUtc);
       return 1;
@@ -391,7 +410,8 @@ public class SubscriptionManagementService(
           purpose: ConsentPurpose.Subscription);
 
         if (reconcile.IsSuccess() && reconcile.Get().Status == "SUCCEEDED")
-          return await this.RollRenewedPeriod(sub, targetTier);
+          return await this.RollRenewedPeriod(sub, targetTier, plan.Price, reconcile.Get().Id,
+            rec.LastChargeKey, nowUtc);
 
         // Only a DEFINITIVE decline (REQUIRES_PAYMENT_METHOD after a confirm
         // attempt) may fall through to a fresh attempt. A transient error
@@ -431,7 +451,7 @@ public class SubscriptionManagementService(
         purpose: ConsentPurpose.Subscription);
 
       if (chargeRes.IsSuccess() && chargeRes.Get().Status == "SUCCEEDED")
-        return await this.RollRenewedPeriod(sub, targetTier);
+        return await this.RollRenewedPeriod(sub, targetTier, plan.Price, chargeRes.Get().Id, attemptKey, nowUtc);
 
       // Not settled (declined, requires action, no consent, transient error):
       // enter/stay in Grace and let tomorrow's pass retry until the window lapses.
@@ -441,6 +461,8 @@ public class SubscriptionManagementService(
       {
         var graced = await repo.MarkGrace(sub.Id);
         if (!graced.IsSuccess()) return graced.FailureOrDefault()!;
+        await this.Log(rec.UserId, SubscriptionEventTypes.PaymentFailed, nowUtc, rec.Tier, targetTier, plan.Price,
+          chargeRes.IsSuccess() ? chargeRes.Get().Id : null, attemptKey);
         await notifier.NotifySubscriptionPaymentFailed(
           rec.UserId, rec.Tier, rec.PeriodEnd.AddDays(plan.GracePeriodDays));
       }
@@ -456,7 +478,8 @@ public class SubscriptionManagementService(
     }
   }
 
-  private async Task<Result<int>> RollRenewedPeriod(UserSubscriptionPrincipal sub, string targetTier)
+  private async Task<Result<int>> RollRenewedPeriod(UserSubscriptionPrincipal sub, string targetTier,
+    Money amount, string intentId, string chargeKey, DateTime nowUtc)
   {
     // The new period starts where the old one ended (grace days were consumed as
     // service). The repo guard (PeriodEnd must still equal the old value) makes a
@@ -471,6 +494,11 @@ public class SubscriptionManagementService(
       return 0;
     }
 
+    var type = targetTier != sub.Record.Tier ? SubscriptionEventTypes.DowngradeApplied
+      : sub.Record.Status == SubscriptionStatus.Grace ? SubscriptionEventTypes.GraceRecovered
+      : SubscriptionEventTypes.Renewed;
+    await this.Log(sub.Record.UserId, type, nowUtc, sub.Record.Tier, targetTier, amount, intentId, chargeKey);
+
     // A scheduled downgrade was just applied: the freeze cap and the habit limit may have fallen.
     if (targetTier != sub.Record.Tier)
     {
@@ -483,6 +511,27 @@ public class SubscriptionManagementService(
     await notifier.NotifySubscriptionRenewed(
       sub.Record.UserId, targetTier, sub.Record.PeriodEnd.AddMonths(1));
     return 1;
+  }
+
+  // Appends to the user's subscription history. Best effort: the change it records stands either way.
+  private async Task Log(string userId, string type, DateTime atUtc, string? fromTier, string? toTier,
+    Money? amount = null, string? intentId = null, string? chargeKey = null)
+  {
+    try
+    {
+      var created = await events.Create(userId, new SubscriptionEventRecord
+      {
+        Type = type, FromTier = fromTier, ToTier = toTier, Amount = amount, IntentId = intentId,
+        ChargeKey = chargeKey, OccurredAtUtc = atUtc
+      });
+      if (!created.IsSuccess())
+        logger.LogError(created.FailureOrDefault(), "Recording subscription event {Type} failed for {UserId}", type,
+          userId);
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "Recording subscription event {Type} threw for {UserId}", type, userId);
+    }
   }
 
   // After a tier drop, pause the habits beyond the new limit (the user's saved choice, then the

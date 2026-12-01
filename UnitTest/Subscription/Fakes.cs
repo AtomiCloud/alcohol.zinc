@@ -277,6 +277,22 @@ public sealed class RecordingVacationService(FakeSubscriptionRepository repo) : 
   public Task<Result<VacationPrincipal?>> EndToday(string userId, Guid vacationId) => throw new NotImplementedException();
 }
 
+// Keeps the recorded subscription events in memory, in order.
+public sealed class RecordingSubscriptionEventRepository : ISubscriptionEventRepository
+{
+  public List<(string UserId, SubscriptionEventRecord Record)> Events { get; } = [];
+
+  public Task<Result<SubscriptionEventPrincipal>> Create(string userId, SubscriptionEventRecord record)
+  {
+    this.Events.Add((userId, record));
+    return Task.FromResult<Result<SubscriptionEventPrincipal>>(
+      new SubscriptionEventPrincipal { Id = Guid.NewGuid(), UserId = userId, Record = record });
+  }
+
+  public Task<Result<List<SubscriptionEventPrincipal>>> Search(SubscriptionEventSearch search)
+    => throw new NotImplementedException();
+}
+
 // Records FitToPlan calls with the subscription row as it was at the call.
 public sealed class RecordingHabitPauseService(FakeSubscriptionRepository repo) : Domain.Habit.IHabitPauseService
 {

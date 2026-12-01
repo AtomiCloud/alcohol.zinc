@@ -25,6 +25,8 @@ public class SubscriptionController(
   SubscribeReqValidator subscribeValidator,
   ChangeTierReqValidator changeTierValidator,
   KeepHabitsReqValidator keepHabitsValidator,
+  SubscriptionEventQueryValidator eventQueryValidator,
+  ISubscriptionEventRepository events,
   Domain.Habit.IHabitPauseService habitPause,
   WebHandoffReqValidator webHandoffValidator,
   Microsoft.Extensions.Options.IOptionsMonitor<SubscriptionOption> subscriptionOptions,
@@ -92,6 +94,19 @@ public class SubscriptionController(
     var result = await this.GuardAsync(userId)
       .ThenAwait(_ => managementService.Cancel(userId))
       .Then(sub => EffectiveSubscription.Resolve(sub, plans, now)?.ToRes() ?? SubscriptionMapper.ToFreeRes(userId), Errors.MapNone);
+
+    return this.ReturnResult(result);
+  }
+
+  // The user's subscription history, newest first. limit 1..50 (default 20), skip >= 0.
+  [Authorize, HttpGet("{userId}/events")]
+  public async Task<ActionResult<List<SubscriptionEventRes>>> Events(string userId,
+    [FromQuery] SubscriptionEventQuery query)
+  {
+    var result = await this.GuardAsync(userId)
+      .ThenAwait(_ => eventQueryValidator.ValidateAsyncResult(query, "Invalid SubscriptionEventQuery"))
+      .ThenAwait(q => events.Search(q.ToDomain(userId)))
+      .Then(list => list.Select(e => e.ToRes()).ToList(), Errors.MapNone);
 
     return this.ReturnResult(result);
   }

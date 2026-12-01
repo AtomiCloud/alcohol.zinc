@@ -32,6 +32,22 @@ public record DowngradeHabitRes(
   string? SuspendedProof   // its proof the new plan doesn't run ("strava"); it falls back to Check in
 );
 
+public record SubscriptionEventQuery(int? Limit, int? Skip);
+
+// One change in the user's subscription history, newest first.
+public record SubscriptionEventRes(
+  Guid Id,
+  string Type,          // subscribed | upgraded | renewed | downgrade_scheduled | downgrade_applied | cancel_scheduled
+                        // | change_undone | payment_failed | grace_recovered | cancelled | lapsed
+  string? FromTier,
+  string? ToTier,
+  string? Amount,       // "4.99" when a charge was made or attempted, else null
+  string? Currency,
+  string? IntentId,     // Airwallex payment intent
+  string? ChargeKey,
+  DateTime OccurredAt   // UTC
+);
+
 public record SubscriptionCtaRes(
   string Variant,
   string Tier
