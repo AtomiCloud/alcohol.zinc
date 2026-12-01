@@ -1,3 +1,10 @@
+## [1.53.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.53.0...v1.53.1) (2026-12-01)
+
+
+### 🐛 Bug Fixes 🐛
+
+* keep renewal charge keys apart from subscribe keys ([#128](https://github.com/AtomiCloud/alcohol.zinc/issues/128)) ([21afef2](https://github.com/AtomiCloud/alcohol.zinc/commit/21afef2f5e8b716e3f55ba699b8690866df500c4))
+
 ## [1.53.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.52.0...v1.53.0) (2026-12-01)
 
 
