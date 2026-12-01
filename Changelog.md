@@ -1,3 +1,10 @@
+## [1.56.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.55.0...v1.56.0) (2026-12-01)
+
+
+### ✨ Features ✨
+
+* record subscription history ([#131](https://github.com/AtomiCloud/alcohol.zinc/issues/131)) ([b1d93cc](https://github.com/AtomiCloud/alcohol.zinc/commit/b1d93ccddfcdae41740b0a54468e3cc4d106e816))
+
 ## [1.55.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.54.0...v1.55.0) (2026-12-01)
 
 
