@@ -80,19 +80,16 @@ public class PaymentService(
       purpose);
   }
 
+  // A user who never set up a payment customer simply has no consent: that is a normal state,
+  // not a missing resource. This read never provisions a customer or calls the gateway.
   public Task<Result<PaymentConsentStatusResult>> GetPaymentConsentAsync(string userId, ConsentPurpose purpose = ConsentPurpose.Penalty)
   {
     return repo.GetByUserId(userId)
-      .Then(customer =>
-        customer == null
-          ? new NotFoundException($"Payment customer not found for userId: {userId}", typeof(PaymentCustomer), userId)
-          : customer.ToResult()
-      )
       .Then(customer => new PaymentConsentStatusResult
       {
-        ConsentId = customer.Principal.Record.ConsentIdFor(purpose),
-        Status = customer.Principal.Record.ConsentStatusFor(purpose),
-        HasPaymentConsent = customer.Principal.Record.HasConsentFor(purpose)
+        ConsentId = customer?.Principal.Record.ConsentIdFor(purpose),
+        Status = customer?.Principal.Record.ConsentStatusFor(purpose),
+        HasPaymentConsent = customer?.Principal.Record.HasConsentFor(purpose) ?? false
       }, Errors.MapNone);
   }
 
