@@ -64,8 +64,27 @@ public class SubscriptionRenewalTests
     row.Record.PeriodEnd.Should().Be(periodEnd.AddMonths(1));
     row.Record.LastChargeIntentId.Should().BeNull("R3: a settled renewal must clear the intent id");
     payment.ChargeCalls.Should().ContainSingle();
-    payment.ChargeCalls[0].IdempotencyKey.Should().Be($"sub-u1-pro-{periodEnd:yyyyMMdd}");
+    payment.ChargeCalls[0].IdempotencyKey.Should().Be($"sub-u1-pro-ren-{periodEnd:yyyyMMdd}");
     payment.ChargeCalls[0].Purpose.Should().Be(ConsentPurpose.Subscription);
+  }
+
+  // Found on pichu: a period ending on the day the user subscribed reused the subscribe
+  // request id. Airwallex rejected it as a duplicate and a paid plan went into grace.
+  [Fact]
+  public async Task Renewal_NeverReusesTheSubscribeKeyOfTheSameDay()
+  {
+    var subscribePayment = FakeSubscriptionPaymentService.Succeeds("int_s");
+    (await Svc(new FakeSubscriptionRepository(), subscribePayment).Subscribe("u1", "pro"))
+      .IsSuccess().Should().BeTrue();
+    var subscribeKey = subscribePayment.ChargeCalls.Single().IdempotencyKey;
+
+    var repo = new FakeSubscriptionRepository(
+      DueRow("u1", "pro", SubscriptionStatus.Active, DateTime.UtcNow.Date));
+    var payment = FakeSubscriptionPaymentService.Succeeds("int_r");
+
+    await Svc(repo, payment).ProcessRenewals(DateTime.UtcNow, 100);
+
+    payment.ChargeCalls.Single().IdempotencyKey.Should().NotBe(subscribeKey);
   }
 
   [Fact]
@@ -104,7 +123,7 @@ public class SubscriptionRenewalTests
     var periodEnd = Now.AddDays(-3); // inside the 7-day grace window
     var repo = new FakeSubscriptionRepository(
       DueRow("u1", "pro", SubscriptionStatus.Grace, periodEnd,
-        intentId: "int_prev", chargeKey: $"sub-u1-pro-{periodEnd:yyyyMMdd}"));
+        intentId: "int_prev", chargeKey: $"sub-u1-pro-ren-{periodEnd:yyyyMMdd}"));
     var payment = FakeSubscriptionPaymentService.Succeeds("int_prev");
 
     var res = await Svc(repo, payment).ProcessRenewals(Now, 100);
@@ -133,7 +152,7 @@ public class SubscriptionRenewalTests
     payment.ChargeCalls.Should().ContainSingle();
     payment.ChargeCalls[0].ExistingIntentId.Should().BeNull(
       "an intent from another tier's charge key must be ignored, not confirmed");
-    payment.ChargeCalls[0].IdempotencyKey.Should().Be($"sub-u1-pro-{periodEnd:yyyyMMdd}");
+    payment.ChargeCalls[0].IdempotencyKey.Should().Be($"sub-u1-pro-ren-{periodEnd:yyyyMMdd}");
     payment.ChargeCalls[0].Amount.Amount.Should().Be(4.99m, "the renewal charges the pro price");
   }
 
@@ -146,7 +165,7 @@ public class SubscriptionRenewalTests
     var periodEnd = Now.AddDays(-3);
     var repo = new FakeSubscriptionRepository(
       DueRow("u1", "pro", SubscriptionStatus.Grace, periodEnd,
-        intentId: "int_limbo", chargeKey: $"sub-u1-pro-{periodEnd:yyyyMMdd}"));
+        intentId: "int_limbo", chargeKey: $"sub-u1-pro-ren-{periodEnd:yyyyMMdd}"));
     var payment = FakeSubscriptionPaymentService.Fails(new Exception("airwallex 5xx"));
 
     var res = await Svc(repo, payment).ProcessRenewals(Now, 100);
@@ -166,7 +185,7 @@ public class SubscriptionRenewalTests
     var periodEnd = Now.AddDays(-3);
     var repo = new FakeSubscriptionRepository(
       DueRow("u1", "pro", SubscriptionStatus.Grace, periodEnd,
-        intentId: "int_pending", chargeKey: $"sub-u1-pro-{periodEnd:yyyyMMdd}"));
+        intentId: "int_pending", chargeKey: $"sub-u1-pro-ren-{periodEnd:yyyyMMdd}"));
     var payment = FakeSubscriptionPaymentService.WithStatus("int_pending", "PENDING");
 
     var res = await Svc(repo, payment).ProcessRenewals(Now, 100);
@@ -199,7 +218,7 @@ public class SubscriptionRenewalTests
     var periodEnd = Now.AddDays(-3);
     var repo = new FakeSubscriptionRepository(
       DueRow("u1", "pro", SubscriptionStatus.Grace, periodEnd,
-        intentId: "int_declined", chargeKey: $"sub-u1-pro-{periodEnd:yyyyMMdd}"));
+        intentId: "int_declined", chargeKey: $"sub-u1-pro-ren-{periodEnd:yyyyMMdd}"));
     var payment = FakeSubscriptionPaymentService.WithStatus("int_new", "REQUIRES_PAYMENT_METHOD");
 
     var res = await Svc(repo, payment).ProcessRenewals(Now, 100);
@@ -208,7 +227,7 @@ public class SubscriptionRenewalTests
     payment.ChargeCalls.Should().HaveCount(2, "reconcile the old intent, then attempt fresh");
     payment.ChargeCalls[0].ExistingIntentId.Should().Be("int_declined");
     payment.ChargeCalls[1].ExistingIntentId.Should().BeNull("the fresh attempt must mint a new intent");
-    payment.ChargeCalls[1].IdempotencyKey.Should().Be($"sub-u1-pro-{periodEnd:yyyyMMdd}-r{Now:yyyyMMdd}",
+    payment.ChargeCalls[1].IdempotencyKey.Should().Be($"sub-u1-pro-ren-{periodEnd:yyyyMMdd}-r{Now:yyyyMMdd}",
       "each grace day gets its own key so the create isn't deduped to the dead intent");
     repo.Row("u1")!.Record.Status.Should().Be(SubscriptionStatus.Grace, "still unpaid");
   }
@@ -369,7 +388,7 @@ public class SubscriptionRenewalTests
     payment2.ChargeCalls[0].ExistingIntentId.Should().BeNull(
       "R3: last period's settled intent must never be reconciled as this period's payment");
     payment2.ChargeCalls[0].IdempotencyKey.Should().Be(
-      $"sub-u1-pro-{firstPeriodEnd.AddMonths(1):yyyyMMdd}",
+      $"sub-u1-pro-ren-{firstPeriodEnd.AddMonths(1):yyyyMMdd}",
       "each period gets a distinct idempotency key");
   }
 
