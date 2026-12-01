@@ -1,3 +1,10 @@
+## [1.54.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.53.1...v1.54.0) (2026-12-01)
+
+
+### ✨ Features ✨
+
+* plans own their features; a downgrade suspends, never removes, a habit's setup ([#129](https://github.com/AtomiCloud/alcohol.zinc/issues/129)) ([8604511](https://github.com/AtomiCloud/alcohol.zinc/commit/8604511a48f5db5d22ef3d184f545fc9e3449d54))
+
 ## [1.53.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.53.0...v1.53.1) (2026-12-01)
 
 
