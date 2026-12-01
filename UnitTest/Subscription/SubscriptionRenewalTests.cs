@@ -236,6 +236,44 @@ public class SubscriptionRenewalTests
       "freezes are cut against the free cap, after the cancel");
   }
 
+  // An Active row the worker never reached within grace (it was off, as on every landscape
+  // before pichu turned it on) has already ended for the user. Charging it would bill a period
+  // that is still in the past after the roll, so every daily pass would charge again.
+  [Fact]
+  public async Task Renewal_ActivePastGrace_EndsToFreeWithoutCharge()
+  {
+    var periodEnd = Now.AddDays(-40);
+    var repo = new FakeSubscriptionRepository(DueRow("u1", "pro", SubscriptionStatus.Active, periodEnd));
+    var payment = FakeSubscriptionPaymentService.Succeeds("int_r1");
+    var notifier = new RecordingEmailNotifier();
+    var freezeCap = new RecordingFreezeCapService(repo);
+
+    var res = await Svc(repo, payment, notifier, freezeCap).ProcessRenewals(Now, 100);
+
+    res.IsSuccess().Should().BeTrue();
+    payment.ChargeCalls.Should().BeEmpty("a plan that already ended must not be charged");
+    var row = repo.Row("u1")!;
+    row.Record.Status.Should().Be(SubscriptionStatus.Cancelled);
+    row.Record.PeriodEnd.Should().Be(periodEnd);
+    freezeCap.Calls.Should().ContainSingle("freezes are cut to the free cap");
+  }
+
+  // Control: inside the grace window an Active row is still charged and rolled forward.
+  [Fact]
+  public async Task Renewal_ActiveLateButInsideGrace_StillCharges()
+  {
+    var periodEnd = Now.AddDays(-6);
+    var repo = new FakeSubscriptionRepository(DueRow("u1", "pro", SubscriptionStatus.Active, periodEnd));
+    var payment = FakeSubscriptionPaymentService.Succeeds("int_r1");
+
+    var res = await Svc(repo, payment).ProcessRenewals(Now, 100);
+
+    res.IsSuccess().Should().BeTrue();
+    payment.ChargeCalls.Should().ContainSingle();
+    repo.Row("u1")!.Record.Status.Should().Be(SubscriptionStatus.Active);
+    repo.Row("u1")!.Record.PeriodEnd.Should().Be(periodEnd.AddMonths(1));
+  }
+
   [Fact]
   public async Task Renewal_CancelAtPeriodEnd_CancelsWithoutCharge()
   {

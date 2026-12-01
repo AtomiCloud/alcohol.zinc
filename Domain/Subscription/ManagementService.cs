@@ -342,9 +342,10 @@ public class SubscriptionManagementService(
     if (!planRes.IsSuccess()) return planRes.FailureOrDefault()!;
     var plan = planRes.Get();
 
-    // Grace window exhausted -> downgrade to free.
-    if (rec.Status == SubscriptionStatus.Grace
-        && nowUtc > rec.PeriodEnd.AddDays(plan.GracePeriodDays))
+    // Grace window exhausted -> downgrade to free. This also covers an Active row the worker
+    // never reached in time (it was off or down): EffectiveSubscription already treats it as
+    // free, and charging would roll it to a period that can still be in the past.
+    if (nowUtc > rec.PeriodEnd.AddDays(plan.GracePeriodDays))
     {
       var lapsed = await repo.MarkCancelled(sub.Id);
       if (!lapsed.IsSuccess()) return lapsed.FailureOrDefault()!;
