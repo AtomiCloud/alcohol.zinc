@@ -68,6 +68,8 @@ public class HabitPauseTests : IAsyncLifetime
     (await Management().ProcessRenewals(Now, 10)).IsSuccess().Should().BeTrue();
 
     (await PausedIds(user)).Should().BeEquivalentTo([h3, h4], "the 2 oldest stay on Free");
+    (await _db.SubscriptionEvents.AsNoTracking().Where(e => e.UserId == user).Select(e => e.Type).ToListAsync())
+      .Should().Equal(SubscriptionEventTypes.Cancelled);
     (await OpenChecks(h3)).Should().Be(0);
     (await OpenChecks(h4)).Should().Be(0);
     (await OpenChecks(h1)).Should().BeGreaterThan(0);
@@ -196,7 +198,8 @@ public class HabitPauseTests : IAsyncLifetime
     Checks.FreezeCap(_db, new SubscriptionService(Subs(), Checks.Plans)),
     new VacationService(new VacationRepository(_db, NullLogger<VacationRepository>.Instance), new UtcToday(),
       Entitlement()),
-    Pause(), NullLogger<SubscriptionManagementService>.Instance);
+    Pause(), new SubscriptionEventRepository(_db, NullLogger<SubscriptionEventRepository>.Instance),
+    NullLogger<SubscriptionManagementService>.Instance);
 
   private async Task<HabitStreakStatus> Streak(Guid habitId) =>
     (await new StreakService(new StreakRepository(_db, NullLogger<StreakRepository>.Instance))

@@ -64,6 +64,7 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
   public DbSet<DisbursementData> Disbursements { get; set; }
   // Subscription (paid tiers)
   public DbSet<UserSubscriptionData> UserSubscriptions { get; set; }
+  public DbSet<SubscriptionEventData> SubscriptionEvents { get; set; }
   // NFC tags (physical tag → habit mapping)
   public DbSet<NfcTagData> NfcTags { get; set; }
   // Proof plugins bound to habits (one per habit)
@@ -380,5 +381,13 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
                 .WithMany()
                 .HasForeignKey(x => x.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+
+    // Subscription history: newest first per user; deleted with the account.
+    var subscriptionEvent = modelBuilder.Entity<SubscriptionEventData>();
+    subscriptionEvent.HasIndex(x => new { x.UserId, x.OccurredAtUtc });
+    subscriptionEvent.HasOne(x => x.User)
+                     .WithMany()
+                     .HasForeignKey(x => x.UserId)
+                     .OnDelete(DeleteBehavior.Cascade);
   }
 }

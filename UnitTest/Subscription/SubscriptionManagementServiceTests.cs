@@ -13,12 +13,14 @@ public class SubscriptionManagementServiceTests
     FakeSubscriptionRepository repo,
     FakeSubscriptionPaymentService payment,
     FakePlanProvider? plans = null,
-    IEmailNotifier? notifier = null)
+    IEmailNotifier? notifier = null,
+    RecordingSubscriptionEventRepository? events = null)
     => new(repo, plans ?? FakePlanProvider.Default(), payment,
       notifier ?? new RecordingEmailNotifier(),
       new RecordingFreezeCapService(repo),
       new RecordingVacationService(repo),
       new RecordingHabitPauseService(repo),
+      events ?? new RecordingSubscriptionEventRepository(),
       NullLogger<SubscriptionManagementService>.Instance);
 
   private static UserSubscriptionPrincipal Row(
@@ -367,6 +369,62 @@ public class SubscriptionManagementServiceTests
     res.IsSuccess().Should().BeTrue();
     repo.Row("u1")!.Record.NextTier.Should().BeNull();
     repo.Row("u1")!.Record.KeepHabitIds.Should().BeNull();
+  }
+
+  // Each user action writes one history row; failed or refused actions write none.
+  [Fact]
+  public async Task UserActions_WriteOneHistoryRowEach()
+  {
+    var events = new RecordingSubscriptionEventRepository();
+    var repo = new FakeSubscriptionRepository();
+    var svc = Svc(repo, FakeSubscriptionPaymentService.Succeeds("int_1"), events: events);
+
+    (await svc.Subscribe("u1", "pro")).IsSuccess().Should().BeTrue();
+    (await svc.Subscribe("u1", "pro")).IsSuccess().Should().BeFalse("already on pro");
+    (await svc.Subscribe("u1", "ultimate")).IsSuccess().Should().BeTrue();
+    (await svc.ChangeTier("u1", "pro")).IsSuccess().Should().BeTrue();
+    (await svc.ChangeTier("u1", "ultimate")).IsSuccess().Should().BeTrue();
+    (await svc.Cancel("u1")).IsSuccess().Should().BeTrue();
+
+    events.Events.Select(e => (e.Record.Type, e.Record.FromTier, e.Record.ToTier)).Should().Equal(
+      (SubscriptionEventTypes.Subscribed, "free", "pro"),
+      (SubscriptionEventTypes.Upgraded, "pro", "ultimate"),
+      (SubscriptionEventTypes.DowngradeScheduled, "ultimate", "pro"),
+      (SubscriptionEventTypes.ChangeUndone, "ultimate", "ultimate"),
+      (SubscriptionEventTypes.CancelScheduled, "ultimate", "free"));
+    var subscribed = events.Events[0].Record;
+    subscribed.Amount!.Value.Amount.Should().Be(4.99m);
+    subscribed.IntentId.Should().Be("int_1");
+    subscribed.ChargeKey.Should().StartWith("sub-u1-pro-");
+    events.Events[1].Record.ChargeKey.Should().StartWith("sub-u1-ultimate-upg-");
+    events.Events[2].Record.Amount.Should().BeNull("scheduling charges nothing");
+  }
+
+  // A plan that already ended left the user on Free, so a new purchase is from free.
+  [Fact]
+  public async Task SubscribeAfterTheOldPlanEnded_IsRecordedFromFree()
+  {
+    var events = new RecordingSubscriptionEventRepository();
+    var repo = new FakeSubscriptionRepository(Row("u1", "ultimate", SubscriptionStatus.Cancelled,
+      periodEnd: DateTime.UtcNow.AddDays(-20)));
+
+    (await Svc(repo, FakeSubscriptionPaymentService.Succeeds("int_1"), events: events).Subscribe("u1", "pro"))
+      .IsSuccess().Should().BeTrue();
+
+    events.Events.Should().ContainSingle().Which.Record.Should().BeEquivalentTo(new
+      { Type = SubscriptionEventTypes.Subscribed, FromTier = "free", ToTier = "pro" });
+  }
+
+  [Fact]
+  public async Task FailedSubscribe_WritesNoHistory()
+  {
+    var events = new RecordingSubscriptionEventRepository();
+    var payment = FakeSubscriptionPaymentService.WithStatus("int_x", "REQUIRES_PAYMENT_METHOD");
+
+    (await Svc(new FakeSubscriptionRepository(), payment, events: events).Subscribe("u1", "pro"))
+      .IsSuccess().Should().BeFalse();
+
+    events.Events.Should().BeEmpty();
   }
 
   [Fact]

@@ -15,6 +15,15 @@ public class SubscribeReqValidator : AbstractValidator<SubscribeReq>
   }
 }
 
+public class SubscriptionEventQueryValidator : AbstractValidator<SubscriptionEventQuery>
+{
+  public SubscriptionEventQueryValidator()
+  {
+    RuleFor(x => x.Limit).InclusiveBetween(1, 50);
+    RuleFor(x => x.Skip).GreaterThanOrEqualTo(0);
+  }
+}
+
 public class KeepHabitsReqValidator : AbstractValidator<KeepHabitsReq>
 {
   public KeepHabitsReqValidator()

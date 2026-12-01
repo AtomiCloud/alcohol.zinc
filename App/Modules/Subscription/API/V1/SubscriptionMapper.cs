@@ -1,3 +1,4 @@
+using System.Globalization;
 using App.StartUp.Options;
 using Domain.Subscription;
 
@@ -31,6 +32,15 @@ public static class SubscriptionMapper
     new(p.Tier, p.HabitsMax == int.MaxValue ? null : p.HabitsMax,
       p.Habits.Select(h => new DowngradeHabitRes(h.HabitId, h.Task, h.Keep, h.CurrentStreak, h.SuspendedProof))
         .ToList());
+
+  public static SubscriptionEventRes ToRes(this SubscriptionEventPrincipal e) =>
+    new(e.Id, e.Record.Type, e.Record.FromTier, e.Record.ToTier,
+      e.Record.Amount?.Amount.ToString("F2", CultureInfo.InvariantCulture),
+      e.Record.Amount?.Currency.Code, e.Record.IntentId, e.Record.ChargeKey,
+      DateTime.SpecifyKind(e.Record.OccurredAtUtc, DateTimeKind.Utc));
+
+  public static SubscriptionEventSearch ToDomain(this SubscriptionEventQuery q, string userId) =>
+    new() { UserId = userId, Limit = q.Limit ?? 20, Skip = q.Skip ?? 0 };
 
   // No subscription row (or one that grants nothing) presents as the free tier.
   public static SubscriptionRes ToFreeRes(string userId)

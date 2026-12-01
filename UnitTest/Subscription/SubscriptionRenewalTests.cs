@@ -2,6 +2,7 @@ using Domain.Notification;
 using Domain.Payment;
 using Domain.Subscription;
 using Microsoft.Extensions.Logging.Abstractions;
+using NodaMoney;
 using UnitTest.Notification;
 
 namespace UnitTest.Subscription;
@@ -18,12 +19,14 @@ public class SubscriptionRenewalTests
     IEmailNotifier? notifier = null,
     RecordingFreezeCapService? freezeCap = null,
     RecordingVacationService? vacations = null,
-    RecordingHabitPauseService? habits = null)
+    RecordingHabitPauseService? habits = null,
+    RecordingSubscriptionEventRepository? events = null)
     => new(repo, FakePlanProvider.Default(), payment,
       notifier ?? new RecordingEmailNotifier(),
       freezeCap ?? new RecordingFreezeCapService(repo),
       vacations ?? new RecordingVacationService(repo),
       habits ?? new RecordingHabitPauseService(repo),
+      events ?? new RecordingSubscriptionEventRepository(),
       NullLogger<SubscriptionManagementService>.Instance);
 
   private static UserSubscriptionPrincipal DueRow(
@@ -87,6 +90,67 @@ public class SubscriptionRenewalTests
     await Svc(repo, payment).ProcessRenewals(DateTime.UtcNow, 100);
 
     payment.ChargeCalls.Single().IdempotencyKey.Should().NotBe(subscribeKey);
+  }
+
+  // Each way a period ends writes one history row, with the charge when one was made.
+  [Fact]
+  public async Task Renewal_WritesOneHistoryRowPerOutcome()
+  {
+    var due = Now.AddDays(-1);
+    var graceEnd = Now.AddDays(-3);
+    var repo = new FakeSubscriptionRepository(
+      DueRow("renew", "pro", SubscriptionStatus.Active, due),
+      DueRow("down", "ultimate", SubscriptionStatus.Active, due, nextTier: "pro"),
+      DueRow("recover", "ultimate", SubscriptionStatus.Grace, graceEnd,
+        intentId: "int_prev", chargeKey: $"sub-recover-ultimate-ren-{graceEnd:yyyyMMdd}"),
+      DueRow("cancel", "pro", SubscriptionStatus.Active, due, cancelAtPeriodEnd: true),
+      DueRow("lapse", "ultimate", SubscriptionStatus.Grace, Now.AddDays(-10)));
+    var events = new RecordingSubscriptionEventRepository();
+
+    await Svc(repo, FakeSubscriptionPaymentService.Succeeds("int_ok"), events: events).ProcessRenewals(Now, 100);
+
+    var byUser = events.Events.ToDictionary(e => e.UserId, e => e.Record);
+    byUser.Should().HaveCount(5, "one row per subscription");
+    byUser["renew"].Should().BeEquivalentTo(new
+    {
+      Type = SubscriptionEventTypes.Renewed, FromTier = "pro", ToTier = "pro", IntentId = "int_ok",
+      ChargeKey = $"sub-renew-pro-ren-{due:yyyyMMdd}", OccurredAtUtc = Now
+    });
+    byUser["renew"].Amount!.Value.Amount.Should().Be(4.99m);
+    byUser["down"].Should().BeEquivalentTo(new
+      { Type = SubscriptionEventTypes.DowngradeApplied, FromTier = "ultimate", ToTier = "pro" });
+    byUser["down"].Amount!.Value.Amount.Should().Be(4.99m, "the new plan's price is charged");
+    byUser["recover"].Should().BeEquivalentTo(new
+    {
+      Type = SubscriptionEventTypes.GraceRecovered, IntentId = "int_ok",
+      ChargeKey = $"sub-recover-ultimate-ren-{graceEnd:yyyyMMdd}"
+    });
+    byUser["cancel"].Should().BeEquivalentTo(new
+      { Type = SubscriptionEventTypes.Cancelled, FromTier = "pro", ToTier = "free", Amount = (Money?)null });
+    byUser["lapse"].Should().BeEquivalentTo(new
+      { Type = SubscriptionEventTypes.Lapsed, FromTier = "ultimate", ToTier = "free", Amount = (Money?)null });
+  }
+
+  // A failed renewal is recorded once, when grace starts; failed grace-day retries add nothing.
+  [Fact]
+  public async Task Renewal_FailedCharge_IsRecordedOnceWhenGraceStarts()
+  {
+    var due = Now.AddDays(-1);
+    var repo = new FakeSubscriptionRepository(
+      DueRow("first", "pro", SubscriptionStatus.Active, due),
+      DueRow("retry", "pro", SubscriptionStatus.Grace, Now.AddDays(-3)));
+    var events = new RecordingSubscriptionEventRepository();
+
+    await Svc(repo, FakeSubscriptionPaymentService.WithStatus("int_bad", "REQUIRES_PAYMENT_METHOD"), events: events)
+      .ProcessRenewals(Now, 100);
+
+    var row = events.Events.Should().ContainSingle().Subject;
+    row.UserId.Should().Be("first");
+    row.Record.Should().BeEquivalentTo(new
+    {
+      Type = SubscriptionEventTypes.PaymentFailed, FromTier = "pro", ToTier = "pro", IntentId = "int_bad",
+      ChargeKey = $"sub-first-pro-ren-{due:yyyyMMdd}"
+    });
   }
 
   [Fact]
