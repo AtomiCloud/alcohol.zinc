@@ -1,3 +1,16 @@
+## [1.53.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.52.0...v1.53.0) (2026-12-01)
+
+
+### ✨ Features ✨
+
+* turn on subscription renewals on pichu only ([4208806](https://github.com/AtomiCloud/alcohol.zinc/commit/420880668fa3dce179488bf20835ae51bb03bbe0))
+
+
+### 🐛 Bug Fixes 🐛
+
+* consent status reports no consent for a user with no payment customer ([aaf03e5](https://github.com/AtomiCloud/alcohol.zinc/commit/aaf03e570f2bd9ef88a421748bce9287fa38eba6))
+* end an active plan past its grace window without charging it ([3503694](https://github.com/AtomiCloud/alcohol.zinc/commit/3503694027b01cb2d3ec255d47cfe9596a34a925))
+
 ## [1.52.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.51.0...v1.52.0) (2026-11-29)
 
 
