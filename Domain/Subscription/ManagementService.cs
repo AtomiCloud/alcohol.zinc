@@ -366,8 +366,10 @@ public class SubscriptionManagementService(
     try
     {
       // The renewal key namespace for this period: the plain base key for the
-      // first attempt, base-r{day} for grace retries.
-      var baseKey = $"sub-{rec.UserId}-{targetTier}-{rec.PeriodEnd:yyyyMMdd}";
+      // first attempt, base-r{day} for grace retries. "-ren-" keeps it apart from the
+      // subscribe key (sub-{user}-{tier}-{day}): a period ending on a day the user also
+      // subscribed would otherwise reuse that request id, and Airwallex rejects it.
+      var baseKey = $"sub-{rec.UserId}-{targetTier}-ren-{rec.PeriodEnd:yyyyMMdd}";
 
       // Step 1 — reconcile: if a previous attempt of THIS renewal left an
       // in-flight intent, settle it first. This is what recovers a "charge
