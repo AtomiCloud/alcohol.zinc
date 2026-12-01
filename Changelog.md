@@ -1,3 +1,10 @@
+## [1.55.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.54.0...v1.55.0) (2026-12-01)
+
+
+### ✨ Features ✨
+
+* pause habits over the plan's limit when it drops ([#130](https://github.com/AtomiCloud/alcohol.zinc/issues/130)) ([0637eee](https://github.com/AtomiCloud/alcohol.zinc/commit/0637eeec00de721d642402c9f867f9fc22431889))
+
 ## [1.54.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.53.1...v1.54.0) (2026-12-01)
 
 
