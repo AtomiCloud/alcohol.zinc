@@ -72,7 +72,10 @@ namespace App.Modules.Charities.Data
                         .Distinct();
                 }
 
+                // A total order (name, then Id) so pages never repeat or skip a charity.
                 var data = await query
+                    .OrderBy(x => x.Name)
+                    .ThenBy(x => x.Id)
                     .Skip(search.Skip)
                     .Take(search.Limit)
                     .ToListAsync();
