@@ -33,7 +33,10 @@ public record HabitOverviewItem
   // instead. Null when nothing is suspended. An upgrade brings it back.
   string? SuspendedProof,
   // Paused (by a plan drop or the user): no checks, not counted toward the habit limit.
-  bool Paused
+  bool Paused,
+  // The habit's first day: the local date (user's timezone) it was created on. It has no
+  // place on earlier days.
+  DateOnly FirstDay
 );
 
 public record HabitOverviewSearch(string UserId, int Limit, int Skip);

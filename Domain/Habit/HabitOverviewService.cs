@@ -189,7 +189,8 @@ public class HabitOverviewService(
                   hv.Record.HabitTime?.ToString("HH:mm", null),
                   canUndo,
                   suspendedProof,
-                  habitPrincipal.Record.Paused
+                  habitPrincipal.Record.Paused,
+                  StreakCalculator.TodayFor(userTz, habitPrincipal.Record.CreatedAt)
                 ), Errors.MapNone);
           }
         })
