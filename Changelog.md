@@ -1,3 +1,10 @@
+## [1.57.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.57.0...v1.57.1) (2026-12-19)
+
+
+### 🐛 Bug Fixes 🐛
+
+* stable charity search order ([#134](https://github.com/AtomiCloud/alcohol.zinc/issues/134)) ([5370977](https://github.com/AtomiCloud/alcohol.zinc/commit/5370977bc1eb3732a1df5747c56ed487a24fc7d7))
+
 ## [1.57.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.56.1...v1.57.0) (2026-12-19)
 
 
