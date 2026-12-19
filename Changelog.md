@@ -1,3 +1,10 @@
+## [1.56.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.56.0...v1.56.1) (2026-12-19)
+
+
+### 🐛 Bug Fixes 🐛
+
+* send each habit's first day in the overview ([#132](https://github.com/AtomiCloud/alcohol.zinc/issues/132)) ([126f640](https://github.com/AtomiCloud/alcohol.zinc/commit/126f640192d5f027f205b6298ab3e2e75ee5a041))
+
 ## [1.56.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.55.0...v1.56.0) (2026-12-01)
 
 
