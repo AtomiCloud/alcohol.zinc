@@ -1,3 +1,10 @@
+## [1.57.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.56.1...v1.57.0) (2026-12-19)
+
+
+### ✨ Features ✨
+
+* habit picture key ([#133](https://github.com/AtomiCloud/alcohol.zinc/issues/133)) ([b6b6f5f](https://github.com/AtomiCloud/alcohol.zinc/commit/b6b6f5fb84f6f262dd522601d33f31ff6e201152))
+
 ## [1.56.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.56.0...v1.56.1) (2026-12-19)
 
 
