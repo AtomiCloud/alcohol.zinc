@@ -29,6 +29,10 @@ namespace App.Modules.Habit.Data
         // Pausing ends the streak: completions on or before this local date don't count toward it.
         public DateOnly? StreakResetOn { get; set; }
 
+        // Key of the habit's picture; the app owns the list of keys. Null: none chosen yet.
+        [MaxLength(32)]
+        public string? PictureKey { get; set; }
+
         // Soft delete
         public DateTime? DeletedAt { get; set; }
 

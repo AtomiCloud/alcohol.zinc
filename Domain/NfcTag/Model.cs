@@ -22,6 +22,7 @@ public record NfcTagResolution
 {
   public required NfcTagPrincipal Principal { get; init; }
   public required HabitVersionPrincipal HabitVersion { get; init; }
+  public string? PictureKey { get; init; }  // the habit's picture key (habit-level, not on the version)
   public required DateOnly Today { get; init; }
   public HabitExecutionPrincipal? TodayExecution { get; init; }
 }
