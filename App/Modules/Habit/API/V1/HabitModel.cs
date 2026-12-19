@@ -7,7 +7,8 @@ public record CreateHabitReq(
     string Timezone,         // string (e.g. "Asia/Singapore", "America/New_York")
     string? DeadlineTime = null, // Ignored: every habit's day ends at local midnight (old app builds still send it)
     Guid? RoutineId = null,  // Optional: existing routine of the user; omitted => new one-habit routine
-    string? HabitTime = null // "HH:mm" or null: when the user plans to do it
+    string? HabitTime = null, // "HH:mm" or null: when the user plans to do it
+    string? PictureKey = null // Optional picture key ([a-z0-9_-], up to 32); null or blank: none
 );
 
 public record UpdateHabitReq(
@@ -19,7 +20,8 @@ public record UpdateHabitReq(
     bool Enabled,
     string Timezone,         // string (e.g. "Asia/Singapore", "America/New_York")
     string? DeadlineTime = null, // Ignored: every habit's day ends at local midnight (old app builds still send it)
-    string? HabitTime = null // "HH:mm" or null: when the user plans to do it
+    string? HabitTime = null, // "HH:mm" or null: when the user plans to do it
+    string? PictureKey = null // Missing, null or blank: keep the stored picture; otherwise replace it
 );
 
 public record HabitRes(
@@ -29,7 +31,8 @@ public record HabitRes(
     bool Enabled,            // Whether habit is enabled
     Guid? RoutineId,         // Owning routine (null for habits created before routines existed)
     int SortOrder,           // Position in the user's habit list
-    bool Paused              // No checks and not counted toward the plan's habit limit
+    bool Paused,             // No checks and not counted toward the plan's habit limit
+    string? PictureKey       // The habit's picture key; null when none was chosen
 );
 
 public record ReorderHabitsReq(
@@ -52,7 +55,8 @@ public record HabitVersionRes(
     Guid? CharityId,         // Null for a habit without a money stake
     string Timezone,         // string (e.g. "Asia/Singapore", "America/New_York")
     string DeadlineTime,     // Always "23:59": the day ends at local midnight (kept for old app builds)
-    string? HabitTime        // "HH:mm" or null
+    string? HabitTime,       // "HH:mm" or null
+    string? PictureKey       // The habit's picture key (same on every version); null when none was chosen
 );
 
 public record MarkDailyFailuresCronRes(

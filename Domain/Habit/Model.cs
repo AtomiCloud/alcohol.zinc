@@ -13,6 +13,9 @@ namespace Domain.Habit
         public Guid? RoutineId { get; init; }          // Owning routine (null only for rows written before routines existed)
         public DateTime CreatedAt { get; init; }       // Set by the repository; "oldest" habits keep their place on a downgrade
         public bool Paused { get; init; }              // No checks and not counted toward the habit limit; set by the repository
+        // The habit's picture, a key the app maps to a bundled illustration (unknown keys show its default).
+        // On the habit, not the version, so an edit keeps it and past days show it. Null: none chosen yet.
+        public string? PictureKey { get; init; }
     }
 
     public record HabitPrincipal

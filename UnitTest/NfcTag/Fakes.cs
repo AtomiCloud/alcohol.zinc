@@ -75,10 +75,16 @@ public sealed class FakeHabitService : IHabitService
   public Task<Result<List<HabitVersionPrincipal>>> SearchHabits(HabitSearch habitSearch) =>
     throw new NotImplementedException();
 
-  public Task<Result<HabitVersionPrincipal>> Create(string userId, HabitVersionRecord versionRecord, Guid? routineId) =>
+  // No habit-level fields (picture keys) are faked: resolutions carry none.
+  public Task<Result<List<HabitPrincipal>>> GetHabits(string userId, List<Guid> habitIds) =>
+    Task.FromResult<Result<List<HabitPrincipal>>>(new List<HabitPrincipal>());
+
+  public Task<Result<HabitVersionPrincipal>> Create(string userId, HabitVersionRecord versionRecord, Guid? routineId,
+    string? pictureKey = null) =>
     throw new NotImplementedException();
 
-  public Task<Result<HabitVersionPrincipal?>> Update(string userId, Guid habitId, HabitVersionRecord versionRecord, bool enabled) =>
+  public Task<Result<HabitVersionPrincipal?>> Update(string userId, Guid habitId, HabitVersionRecord versionRecord, bool enabled,
+    string? pictureKey = null) =>
     throw new NotImplementedException();
 
   public Task<Result<Unit?>> Delete(Guid habitId, string userId) => throw new NotImplementedException();

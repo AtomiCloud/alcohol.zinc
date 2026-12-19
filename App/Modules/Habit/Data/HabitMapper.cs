@@ -14,7 +14,8 @@ namespace App.Modules.Habit.Data
                 Enabled = data.Enabled,
                 RoutineId = data.RoutineId,
                 CreatedAt = data.CreatedAt,
-                Paused = data.Paused
+                Paused = data.Paused,
+                PictureKey = data.PictureKey
             };
         }
 
@@ -36,7 +37,8 @@ namespace App.Modules.Habit.Data
                 UserId = principal.UserId,
                 Version = principal.Record.Version,
                 Enabled = principal.Record.Enabled,
-                RoutineId = principal.Record.RoutineId
+                RoutineId = principal.Record.RoutineId,
+                PictureKey = principal.Record.PictureKey
             };
         }
 

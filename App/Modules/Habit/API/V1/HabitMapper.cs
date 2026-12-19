@@ -19,10 +19,12 @@ public static class HabitMapper
             h.Record.Enabled,
             h.Record.RoutineId,
             h.Record.SortOrder,
-            h.Record.Paused
+            h.Record.Paused,
+            h.Record.PictureKey
         );
 
-    public static HabitVersionRes ToRes(this HabitVersionPrincipal hv) =>
+    // pictureKey: the habit's own (HabitRecord.PictureKey); versions don't carry it.
+    public static HabitVersionRes ToRes(this HabitVersionPrincipal hv, string? pictureKey) =>
         new (
             hv.Id,
             hv.HabitId,
@@ -35,7 +37,8 @@ public static class HabitMapper
             hv.Record.CharityId,
             hv.Record.Timezone,
             DayEnd.ToStandardTimeFormat(),
-            hv.Record.HabitTime?.ToString("HH:mm", CultureInfo.InvariantCulture)
+            hv.Record.HabitTime?.ToString("HH:mm", CultureInfo.InvariantCulture),
+            pictureKey
         );
 
     public static HabitVersionRecord ToVersionRecord(this CreateHabitReq req) =>

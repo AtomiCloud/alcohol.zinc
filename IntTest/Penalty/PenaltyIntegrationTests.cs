@@ -292,7 +292,7 @@ public class PenaltyIntegrationTests : IAsyncLifetime
         {
           Id = charityId, Record = new Domain.Charity.CharityRecord { Name = "Charity" }
         }, status, status.TimeLeftToEodMinutes, new HabitVersionMeta(version.Id, 1, true), 0m,
-        null, "manual", null, 0, null, false, null, false, new DateOnly(2026, 1, 1))],
+        null, "manual", null, 0, null, false, null, false, new DateOnly(2026, 1, 1), null)],
       0m, 0, 3));
 
     response.Habits.Single().Status.Today.Should().Be("04-01-2026");

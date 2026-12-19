@@ -36,7 +36,9 @@ public record HabitOverviewItem
   bool Paused,
   // The habit's first day: the local date (user's timezone) it was created on. It has no
   // place on earlier days.
-  DateOnly FirstDay
+  DateOnly FirstDay,
+  // The habit's picture key (habit-level); null when none was chosen.
+  string? PictureKey
 );
 
 public record HabitOverviewSearch(string UserId, int Limit, int Skip);

@@ -232,7 +232,7 @@ namespace App.Modules.Habit.Data
         }
 
         public async Task<Result<HabitVersionPrincipal>> Create(string userId, HabitVersionRecord versionRecord, Guid? routineId,
-            Quota habits)
+            Quota habits, string? pictureKey = null)
         {
             await using var transaction = await db.Database.BeginTransactionAsync();
             try
@@ -291,7 +291,8 @@ namespace App.Modules.Habit.Data
                     Version = 1,
                     Enabled = true,  // New habits are enabled by default
                     RoutineId = resolvedRoutineId,
-                    SortOrder = lastSortOrder + 1 ?? 0
+                    SortOrder = lastSortOrder + 1 ?? 0,
+                    PictureKey = pictureKey
                 };
                 db.Habits.Add(habitData);
                 
@@ -328,19 +329,22 @@ namespace App.Modules.Habit.Data
             }
         }
 
-        public async Task<Result<HabitVersionPrincipal?>> Update(Guid habitId, string userId, HabitVersionRecord versionRecord, bool enabled)
+        public async Task<Result<HabitVersionPrincipal?>> Update(Guid habitId, string userId, HabitVersionRecord versionRecord, bool enabled,
+            string? pictureKey = null)
         {
             await using var transaction = await db.Database.BeginTransactionAsync();
             try
             {
                 logger.LogInformation("Updating habit version and enabled status for HabitId: {HabitId}, Enabled: {Enabled}", habitId, enabled);
 
-                // Atomically increment version and update enabled status using EF Core bulk update
+                // Atomically increment version and update enabled status using EF Core bulk update.
+                // A null picture key keeps the stored one: app builds that don't send it never wipe it.
                 var affectedRows = await db.Habits
                     .Where(h => h.Id == habitId && h.UserId == userId && h.DeletedAt == null)
                     .ExecuteUpdateAsync(h => h
                         .SetProperty(x => x.Version, x => x.Version + 1)
-                        .SetProperty(x => x.Enabled, enabled));
+                        .SetProperty(x => x.Enabled, enabled)
+                        .SetProperty(x => x.PictureKey, x => pictureKey ?? x.PictureKey));
                 
                 if (affectedRows == 0)
                 {

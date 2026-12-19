@@ -565,6 +565,10 @@ namespace App.Migrations
                     b.Property<bool>("Paused")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("PictureKey")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<Guid?>("RoutineId")
                         .HasColumnType("uuid");
 

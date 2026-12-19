@@ -190,7 +190,8 @@ public class HabitOverviewService(
                   canUndo,
                   suspendedProof,
                   habitPrincipal.Record.Paused,
-                  StreakCalculator.TodayFor(userTz, habitPrincipal.Record.CreatedAt)
+                  StreakCalculator.TodayFor(userTz, habitPrincipal.Record.CreatedAt),
+                  habitPrincipal.Record.PictureKey
                 ), Errors.MapNone);
           }
         })
