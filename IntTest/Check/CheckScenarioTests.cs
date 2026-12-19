@@ -720,6 +720,22 @@ public class CheckScenarioTests : IAsyncLifetime
     res.Habits.Select(h => h.SortOrder).Should().Equal(0, 1, 2);
   }
 
+  // A habit's first day is the local date it was created on, so the app can leave it off
+  // earlier days. 17:30 UTC on Jan 4 is already Jan 5 in Singapore.
+  [SkippableFact]
+  public async Task Overview_SendsFirstDay_AsLocalCreationDate()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var (userId, charityId) = await SeedUser(Singapore);
+    var habitId = await SeedHabit(userId, charityId, ["Monday"], Singapore);
+    await _db.Habits.Where(h => h.Id == habitId)
+      .ExecuteUpdateAsync(s => s.SetProperty(h => h.CreatedAt, U(2026, 1, 4, 17, 30)));
+
+    var habit = await OverviewOf(Checks.Service(_db), userId, habitId, U(2026, 1, 12, 2));
+
+    habit.FirstDay.Should().Be("05-01-2026");
+  }
+
   // ---- Undo a completion tapped in the app ----
 
   private HabitService HabitsOf(CheckService checks) => new(
