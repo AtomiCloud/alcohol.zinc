@@ -1,3 +1,10 @@
+## [1.58.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.57.1...v1.58.0) (2026-12-20)
+
+
+### ✨ Features ✨
+
+* keep and revoke Sign in with Apple tokens ([06030cc](https://github.com/AtomiCloud/alcohol.zinc/commit/06030ccbf7fd62728f107700100d2ea87ffe8048))
+
 ## [1.57.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.57.0...v1.57.1) (2026-12-19)
 
 
