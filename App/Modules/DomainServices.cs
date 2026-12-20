@@ -1,4 +1,6 @@
 using App.Modules.Allowance;
+using App.Modules.Apple;
+using App.Modules.Apple.Data;
 using App.Modules.Causes.Data;
 using App.Modules.Charities.Data;
 using App.Modules.Charities.Sync;
@@ -29,6 +31,7 @@ using App.Modules.Vacation.Data;
 using App.StartUp.Services;
 using Domain;
 using Domain.Allowance;
+using Domain.Apple;
 using Domain.Cause;
 using Domain.Charity;
 using Domain.Check;
@@ -143,6 +146,16 @@ public static class DomainServices
       .AutoTrace<IStravaDayService>();
     s.AddScoped<IStravaApi, StravaApi>()
       .AutoTrace<IStravaApi>();
+
+    // SIGN IN WITH APPLE (token kept to revoke on account deletion)
+    s.AddScoped<IAppleService, AppleService>()
+      .AutoTrace<IAppleService>();
+    s.AddScoped<IAppleTokenRepository, AppleTokenRepository>()
+      .AutoTrace<IAppleTokenRepository>();
+    s.AddScoped<IAppleRevocationRepository, AppleRevocationRepository>()
+      .AutoTrace<IAppleRevocationRepository>();
+    s.AddScoped<IAppleApi, AppleApi>()
+      .AutoTrace<IAppleApi>();
 
     // ROUTINE
     s.AddScoped<IRoutineService, RoutineService>()

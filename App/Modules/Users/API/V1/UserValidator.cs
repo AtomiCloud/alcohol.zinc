@@ -25,6 +25,16 @@ public class UpdateUserReqValidator : AbstractValidator<UpdateUserReq>
   }
 }
 
+public class LinkAppleReqValidator : AbstractValidator<LinkAppleReq>
+{
+  public LinkAppleReqValidator()
+  {
+    this.RuleFor(x => x.AuthorizationCode)
+      .NotEmpty()
+      .MaximumLength(1024);
+  }
+}
+
 public class UserSearchQueryValidator : AbstractValidator<SearchUserQuery>
 {
   public UserSearchQueryValidator()

@@ -8,6 +8,7 @@ using App.StartUp.Services.Auth;
 using App.Utility;
 using Asp.Versioning;
 using CSharp_Result;
+using Domain.Apple;
 using Domain.Notification;
 using Domain.Payment;
 using Domain.Strava;
@@ -28,10 +29,12 @@ public class UserController(
   CreateUserReqValidator createUserReqValidator,
   UpdateUserReqValidator updateUserReqValidator,
   UserSearchQueryValidator userSearchQueryValidator,
+  LinkAppleReqValidator linkAppleReqValidator,
   ITokenDataExtractor tokenDataExtractor,
   IOptions<AppOption> appOption,
   IPaymentService paymentService,
   IStravaService stravaService,
+  IAppleService appleService,
   IEmailNotifier notifier,
   IAuthHelper h
 ) : AtomiControllerBase(h)
@@ -144,8 +147,33 @@ public class UserController(
       "User Not Found", typeof(UserPrincipal), id));
   }
 
+  // Called after every native Apple sign-in: swaps the code at Apple and keeps the refresh token
+  // (encrypted) to revoke it on account deletion. The same code again is a cheap no-op (204).
+  [Authorize, HttpPut("Me/Apple")]
+  public async Task<ActionResult> LinkApple([FromBody] LinkAppleReq req)
+  {
+    var sub = this.Sub();
+    var result = await this.GuardAsync(sub)
+      .ThenAwait(_ => linkAppleReqValidator.ValidateAsyncResult(req, "Invalid LinkAppleReq"))
+      .ThenAwait(x => appleService.Link(sub!, x.AuthorizationCode));
+    return this.ReturnUnitResult(result);
+  }
+
+  // Lets the app decide, before deletion, whether to ask Apple for a fresh code.
+  [Authorize, HttpGet("Me/Apple")]
+  public async Task<ActionResult<AppleLinkRes>> GetApple()
+  {
+    var sub = this.Sub();
+    var result = await this.GuardAsync(sub)
+      .ThenAwait(_ => appleService.HasToken(sub!))
+      .Then(x => new AppleLinkRes(x), Errors.MapAll);
+    return this.ReturnResult(result);
+  }
+
   [Authorize, HttpDelete("Me")]
-  public async Task<ActionResult> DeleteMe()
+  public async Task<ActionResult> DeleteMe(
+    // Optional fresh Apple code, for when Zinc holds no Apple token for this user.
+    [FromHeader(Name = "X-Apple-Authorization-Code")] string? appleAuthorizationCode = null)
   {
     // Self-service account deletion: the user id is taken from the token (Sub), never a route
     // param, so a caller can only ever delete THEIR OWN account.
@@ -173,6 +201,10 @@ public class UserController(
         // connection either way; a Strava outage must not block deletion.
         try { await stravaService.Disconnect(sub!); }
         catch { /* best-effort — never block deletion */ }
+        // Best-effort: revoke Sign in with Apple (App Store 5.1.1(v)). A failed revoke goes to the
+        // retry queue inside the service; nothing here may block deletion.
+        try { await appleService.RevokeForDeletion(sub!, appleAuthorizationCode); }
+        catch { /* best-effort — never block deletion */ }
         return new Unit();
       }))
       .Then(_ => new Unit(), Errors.MapAll)
@@ -191,7 +223,12 @@ public class UserController(
     // Logto not) is still cleaned up by this endpoint.
     var dbResult = await service.DeleteAllRemnants(id);
     if (dbResult.IsSuccess())
+    {
+      // Best-effort Apple revoke (failures go to the retry queue); never blocks the delete.
+      try { await appleService.RevokeForDeletion(id, null); }
+      catch { /* best-effort */ }
       await authManagement.DeleteUser(id);
+    }
 
     return this.ReturnUnitNullableResult(dbResult, new EntityNotFound(
       "User Not Found", typeof(UserPrincipal), id));
