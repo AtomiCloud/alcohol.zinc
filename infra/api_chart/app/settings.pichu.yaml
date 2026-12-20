@@ -75,3 +75,8 @@ Auth:
 # Renewals charge on pichu only (Airwallex demo). Base settings keep it off for pikachu and raichu.
 Subscription:
   RenewalEnabled: true
+
+# Sign in with Apple for the pichu iOS app. Secrets from the environment (see settings.yaml).
+Apple:
+  Enabled: true
+  ClientId: 'cloud.durian.pichu.alcohol.neon.app'

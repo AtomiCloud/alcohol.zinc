@@ -201,6 +201,9 @@ HttpClient:
   STRAVA:
     BaseAddress: 'https://www.strava.com'
     Timeout: 30
+  APPLE:
+    BaseAddress: 'https://appleid.apple.com'
+    Timeout: 15
 Auth:
   Enabled: true
   Management:
@@ -261,6 +264,18 @@ Strava:
   MaxAttempts: 5
   # Minutes after local midnight a Strava-bound habit's day settles (activities upload late).
   UploadWaitMinutes: 120
+# Sign in with Apple: Zinc keeps each user's Apple refresh token (encrypted with Encryption.Secret)
+# and revokes it on account deletion. ClientId is the landscape's iOS bundle ID. TeamId, KeyId and
+# PrivateKey (the .p8 text) come from the environment (Atomi_Apple__TeamId, Atomi_Apple__KeyId,
+# Atomi_Apple__PrivateKey). Off, or any value empty: PUT User/Me/Apple answers 503 and deletion
+# queues the token instead of revoking it.
+Apple:
+  Enabled: false
+  ClientId: 'cloud.durian.lapras.alcohol.neon.app'
+  TeamId: ''
+  KeyId: ''
+  PrivateKey: ''
+  MaxAttempts: 20
 # Subscription tier catalog + renewal worker. Single source of truth for tiers,
 # caps and prices. MUST match the public pricing page (alcohol.argon
 # src/lib/billing/pricing.ts + components/landing/Pricing.tsx):

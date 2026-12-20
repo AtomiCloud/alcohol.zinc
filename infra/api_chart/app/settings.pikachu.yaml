@@ -54,3 +54,8 @@ Auth:
     Secret: supersecret
     Resource: https://default.logto.app/api
     Scope: all
+
+# Sign in with Apple for the pikachu iOS app. Off until the owner says so.
+Apple:
+  Enabled: false
+  ClientId: 'cloud.durian.pikachu.alcohol.neon.app'

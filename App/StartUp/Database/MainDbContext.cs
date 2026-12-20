@@ -1,3 +1,4 @@
+using App.Modules.Apple.Data;
 using App.Modules.Causes.Data;
 using App.Modules.Charities.Data;
 using App.Modules.Check.Data;
@@ -73,6 +74,9 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
   public DbSet<StravaConnectionData> StravaConnections { get; set; }
   public DbSet<StravaEventData> StravaEvents { get; set; }
   public DbSet<StravaActivityData> StravaActivities { get; set; }
+  // Sign in with Apple: each user's refresh token, and the revoke retry queue
+  public DbSet<AppleTokenData> AppleTokens { get; set; }
+  public DbSet<AppleRevocationData> AppleRevocations { get; set; }
   // Friends, the in-app inbox, and the "tell my friends if I miss" stake
   public DbSet<FriendRequestData> FriendRequests { get; set; }
   public DbSet<FriendshipData> Friendships { get; set; }
@@ -194,6 +198,10 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
                     .WithMany()
                     .HasForeignKey(x => x.UserId)
                     .OnDelete(DeleteBehavior.Cascade);
+
+    // Apple: one token per user, no foreign key (the app may send it before it creates the user).
+    modelBuilder.Entity<AppleTokenData>().HasIndex(x => x.UserId).IsUnique();
+    modelBuilder.Entity<AppleRevocationData>().HasIndex(x => x.NextAttemptAtUtc); // Claim scan
 
     var stravaEvent = modelBuilder.Entity<StravaEventData>();
     stravaEvent.HasIndex(x => x.ReceivedAtUtc); // Claim scan
