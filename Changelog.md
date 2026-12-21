@@ -1,3 +1,10 @@
+## [1.59.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.58.0...v1.59.0) (2026-12-21)
+
+
+### ✨ Features ✨
+
+* visit streak from daily Visit rows ([7067c09](https://github.com/AtomiCloud/alcohol.zinc/commit/7067c09c889d73fcd54096010a08ad6eb54f3233))
+
 ## [1.58.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.57.1...v1.58.0) (2026-12-20)
 
 
