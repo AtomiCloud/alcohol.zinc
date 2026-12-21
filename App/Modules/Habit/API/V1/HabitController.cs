@@ -193,8 +193,8 @@ public class HabitController(
     service.GetHabits(userId, versions.Select(v => v.HabitId).Distinct().ToList())
       .Then(habits =>
       {
-        var keys = habits.ToDictionary(h => h.Id, h => h.Record.PictureKey);
-        return versions.Select(v => v.ToRes(keys.GetValueOrDefault(v.HabitId))).ToList();
+        var byId = habits.ToDictionary(h => h.Id, h => h.Record);
+        return versions.Select(v => v.ToRes(byId.GetValueOrDefault(v.HabitId))).ToList();
       }, Errors.MapNone);
 
   private Task<Result<HabitVersionRes?>> WithPicture(string userId, HabitVersionPrincipal? version) =>
