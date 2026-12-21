@@ -28,6 +28,7 @@ using App.Modules.System;
 using App.Modules.Users.Data;
 using App.Modules.Vacation;
 using App.Modules.Vacation.Data;
+using App.Modules.Visit.Data;
 using App.StartUp.Services;
 using Domain;
 using Domain.Allowance;
@@ -52,6 +53,7 @@ using Domain.Strava;
 using Domain.Subscription;
 using Domain.User;
 using Domain.Vacation;
+using Domain.Visit;
 
 namespace App.Modules;
 
@@ -193,6 +195,12 @@ public static class DomainServices
       .AutoTrace<INfcTagRepository>();
     s.AddScoped<INfcTagService, NfcTagService>()
       .AutoTrace<INfcTagService>();
+
+    // Visits (visit streak)
+    s.AddScoped<IVisitRepository, VisitRepository>()
+      .AutoTrace<IVisitRepository>();
+    s.AddScoped<IVisitService, VisitService>()
+      .AutoTrace<IVisitService>();
 
     // PENALTY
     s.AddScoped<IPenaltyService, PenaltyService>()

@@ -1525,6 +1525,31 @@ namespace App.Migrations
                     b.ToTable("VacationPeriods");
                 });
 
+            modelBuilder.Entity("App.Modules.Visit.Data.VisitData", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Date")
+                        .IsUnique();
+
+                    b.ToTable("Visits");
+                });
+
             modelBuilder.Entity("App.Modules.Charities.Data.CharityCauseData", b =>
                 {
                     b.HasOne("App.Modules.Causes.Data.CauseData", null)
@@ -1918,6 +1943,17 @@ namespace App.Migrations
                 });
 
             modelBuilder.Entity("App.Modules.Vacation.Data.VacationPeriodData", b =>
+                {
+                    b.HasOne("App.Modules.Users.Data.UserData", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("App.Modules.Visit.Data.VisitData", b =>
                 {
                     b.HasOne("App.Modules.Users.Data.UserData", "User")
                         .WithMany()
