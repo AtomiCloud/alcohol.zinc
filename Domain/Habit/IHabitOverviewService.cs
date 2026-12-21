@@ -34,6 +34,11 @@ public record HabitOverviewItem
   string? SuspendedProof,
   // Paused (by a plan drop or the user): no checks, not counted toward the habit limit.
   bool Paused,
+  // The habit's first day: the local date (user's timezone) it was created on. It has no
+  // place on earlier days.
+  DateOnly FirstDay,
+  // The habit's picture key (habit-level); null when none was chosen.
+  string? PictureKey,
   // A challenge habit: its challenge and dates (Timezone is then its locked timezone). Null otherwise.
   Guid? ChallengeId = null,
   DateOnly? StartsOn = null,

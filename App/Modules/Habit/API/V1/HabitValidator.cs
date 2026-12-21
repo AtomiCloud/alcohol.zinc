@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using App.StartUp.Options;
 using App.Utility;
 using FluentValidation;
@@ -35,6 +36,9 @@ public class CreateHabitReqValidator : AbstractValidator<CreateHabitReq>
         RuleFor(x => x.Timezone)
             .NotEmpty()
             .TimezoneValid();
+
+        RuleFor(x => x.PictureKey)
+            .PictureKeyValid();
     }
 }
 
@@ -67,6 +71,9 @@ public class UpdateHabitReqValidator : AbstractValidator<UpdateHabitReq>
         RuleFor(x => x.Timezone)
             .NotEmpty()
             .TimezoneValid();
+
+        RuleFor(x => x.PictureKey)
+            .PictureKeyValid();
     }
 }
 
@@ -103,6 +110,17 @@ public static class HabitReqRules
 
     // An unparsable stake fails the Stake rules; it isn't also reported as a missing charity.
     public static bool HasMoneyStake(string? stake) => TryParseStake(stake, out var d) && d > 0;
+
+    // A picture key is a short slug the app maps to a bundled illustration. Only its shape is
+    // checked: the app owns the list of keys and shows a default for one it doesn't know.
+    private static readonly Regex PictureKeyShape = new("^[a-z0-9_-]{1,32}$", RegexOptions.Compiled);
+
+    // The stored form: trimmed, with blank treated as missing (null).
+    public static string? NormalizePictureKey(string? key) => string.IsNullOrWhiteSpace(key) ? null : key.Trim();
+
+    public static IRuleBuilderOptions<T, string?> PictureKeyValid<T>(this IRuleBuilder<T, string?> rule) =>
+        rule.Must(k => NormalizePictureKey(k) is not { } key || PictureKeyShape.IsMatch(key))
+            .WithMessage("PictureKey must be 1 to 32 lowercase letters, digits, '_' or '-'.");
 
     private static bool TryParseStake(string? s, out decimal d) =>
         decimal.TryParse(s, NumberStyles.Number, CultureInfo.InvariantCulture, out d);

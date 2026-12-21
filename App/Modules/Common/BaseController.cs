@@ -78,6 +78,11 @@ public class AtomiControllerBase(IAuthHelper h) : ControllerBase
         FriendRequestError.Resolved => this.Error(HttpStatusCode.Conflict, new FriendRequestResolved()),
         _ => this.Error(HttpStatusCode.Forbidden, new FriendRequestWrongRole()),
       },
+      Domain.Apple.AppleUnavailableException aue => this.Error(HttpStatusCode.ServiceUnavailable,
+        new AppleUnavailable(aue.Reason == Domain.Apple.AppleUnavailableReason.NotConfigured
+          ? "not_configured"
+          : "apple_error")),
+      Domain.Apple.AppleCodeRejectedException => this.Error(HttpStatusCode.BadRequest, new AppleCodeRejected()),
       Domain.Challenge.ChallengeException ce => this.MapChallenge(ce),
       Auth.HandoffNotAvailableException hna => this.Error(HttpStatusCode.Forbidden,
         new HandoffNotAvailable(hna.Platform, hna.Storefront)),

@@ -50,15 +50,17 @@ public class NfcTagService(
             if (hv == null) return (NfcTagResolution?)null;
 
             // "Today" is the user's day (their timezone follows the phone), not the habit's.
-            return await allowanceService.GetUserToday(userId)
-              .ThenAwait(t => repo.GetExecutionForDate(tag.Record.HabitId, t.Today)
-                .Then(exec => (NfcTagResolution?)new NfcTagResolution
-                {
-                  Principal = tag,
-                  HabitVersion = hv,
-                  Today = t.Today,
-                  TodayExecution = exec
-                }, Errors.MapNone));
+            return await habitService.GetHabits(userId, [hv.HabitId])
+              .ThenAwait(habits => allowanceService.GetUserToday(userId)
+                .ThenAwait(t => repo.GetExecutionForDate(tag.Record.HabitId, t.Today)
+                  .Then(exec => (NfcTagResolution?)new NfcTagResolution
+                  {
+                    Principal = tag,
+                    HabitVersion = hv,
+                    PictureKey = habits.FirstOrDefault()?.Record.PictureKey,
+                    Today = t.Today,
+                    TodayExecution = exec
+                  }, Errors.MapNone)));
           });
       });
   }

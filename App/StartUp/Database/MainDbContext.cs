@@ -1,3 +1,4 @@
+using App.Modules.Apple.Data;
 using App.Modules.Causes.Data;
 using App.Modules.Challenge.Data;
 using App.Modules.Charities.Data;
@@ -21,6 +22,7 @@ using App.Modules.Strava.Data;
 using App.Modules.Subscription.Data;
 using App.Modules.Users.Data;
 using App.Modules.Vacation.Data;
+using App.Modules.Visit.Data;
 using App.StartUp.Options;
 using App.StartUp.Services;
 using EntityFramework.Exceptions.PostgreSQL;
@@ -69,12 +71,17 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
   public DbSet<SubscriptionEventData> SubscriptionEvents { get; set; }
   // NFC tags (physical tag → habit mapping)
   public DbSet<NfcTagData> NfcTags { get; set; }
+  // Visits: 1 row per user and local date, for the visit streak
+  public DbSet<VisitData> Visits { get; set; }
   // Proof plugins bound to habits (one per habit)
   public DbSet<ProofBindingData> ProofBindings { get; set; }
   // Strava proof plugin: each user's link, and the webhook inbox
   public DbSet<StravaConnectionData> StravaConnections { get; set; }
   public DbSet<StravaEventData> StravaEvents { get; set; }
   public DbSet<StravaActivityData> StravaActivities { get; set; }
+  // Sign in with Apple: each user's refresh token, and the revoke retry queue
+  public DbSet<AppleTokenData> AppleTokens { get; set; }
+  public DbSet<AppleRevocationData> AppleRevocations { get; set; }
   // Friends, the in-app inbox, and the "tell my friends if I miss" stake
   public DbSet<FriendRequestData> FriendRequests { get; set; }
   public DbSet<FriendshipData> Friendships { get; set; }
@@ -207,6 +214,10 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
                     .WithMany()
                     .HasForeignKey(x => x.UserId)
                     .OnDelete(DeleteBehavior.Cascade);
+
+    // Apple: one token per user, no foreign key (the app may send it before it creates the user).
+    modelBuilder.Entity<AppleTokenData>().HasIndex(x => x.UserId).IsUnique();
+    modelBuilder.Entity<AppleRevocationData>().HasIndex(x => x.NextAttemptAtUtc); // Claim scan
 
     var stravaEvent = modelBuilder.Entity<StravaEventData>();
     stravaEvent.HasIndex(x => x.ReceivedAtUtc); // Claim scan
@@ -368,6 +379,14 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
           .WithMany()
           .HasForeignKey(x => x.HabitId)
           .OnDelete(DeleteBehavior.Cascade);
+
+    // Visits: 1 per user and local date. The streak is computed from these rows.
+    var visit = modelBuilder.Entity<VisitData>();
+    visit.HasIndex(x => new { x.UserId, x.Date }).IsUnique();
+    visit.HasOne(x => x.User)
+         .WithMany()
+         .HasForeignKey(x => x.UserId)
+         .OnDelete(DeleteBehavior.Cascade);
 
     // VacationPeriods
     var vacation = modelBuilder.Entity<VacationPeriodData>();

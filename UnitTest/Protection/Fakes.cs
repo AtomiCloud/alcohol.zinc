@@ -46,13 +46,17 @@ public sealed class FakeHabitRepository : IHabitRepository
 
   public Task<Result<List<HabitPrincipal>>> GetHabits(List<Guid> habitIds) => throw new NotImplementedException();
 
-  public Task<Result<HabitVersionPrincipal?>> Update(Guid habitId, string userId, HabitVersionRecord versionRecord, bool enabled)
+  public Task<Result<HabitVersionPrincipal?>> Update(Guid habitId, string userId, HabitVersionRecord versionRecord, bool enabled,
+    string? pictureKey = null)
   {
     var index = Habits.FindIndex(h => h.Id == habitId && h.UserId == userId);
     if (index < 0) return Task.FromResult<Result<HabitVersionPrincipal?>>((HabitVersionPrincipal?)null);
     var habit = Habits[index];
     var version = (ushort)(habit.Record.Version + 1);
-    Habits[index] = habit with { Record = habit.Record with { Version = version, Enabled = enabled } };
+    Habits[index] = habit with
+    {
+      Record = habit.Record with { Version = version, Enabled = enabled, PictureKey = pictureKey ?? habit.Record.PictureKey }
+    };
     return Task.FromResult<Result<HabitVersionPrincipal?>>(new HabitVersionPrincipal
     {
       Id = Guid.NewGuid(), HabitId = habitId, Version = version, Record = versionRecord
@@ -66,7 +70,7 @@ public sealed class FakeHabitRepository : IHabitRepository
   public Task<Result<HabitVersionPrincipal?>> GetCurrentVersion(string userId, Guid habitId)
     => throw new NotImplementedException();
   public Task<Result<HabitVersionPrincipal>> Create(string userId, HabitVersionRecord versionRecord, Guid? routineId,
-    Quota habits)
+    Quota habits, string? pictureKey = null)
     => throw new NotImplementedException();
   public Task<Result<Unit?>> Delete(Guid habitId, string userId)
     => throw new NotImplementedException();

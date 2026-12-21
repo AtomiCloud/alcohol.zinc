@@ -44,7 +44,10 @@ namespace App.Modules.Causes.Data
                 if (!string.IsNullOrWhiteSpace(search.Name))
                     query = query.Where(x => EF.Functions.ILike(x.Name, $"%{search.Name}%"));
 
+                // A total order (name, then Id) so pages never repeat or skip a cause.
                 var list = await query
+                    .OrderBy(x => x.Name)
+                    .ThenBy(x => x.Id)
                     .Skip(search.Skip)
                     .Take(search.Limit)
                     .ToListAsync();

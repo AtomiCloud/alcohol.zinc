@@ -17,7 +17,7 @@ public static class NfcTagMapper
   public static NfcTagResolutionRes ToRes(this NfcTagResolution r) =>
     new(
       r.Principal.ToRes(),
-      r.HabitVersion.ToRes(),
+      r.HabitVersion.ToRes(r.PictureKey),
       r.Today.ToStandardDateFormat(),
       r.TodayExecution?.ToRes()
     );

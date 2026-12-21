@@ -1,3 +1,38 @@
+## [1.59.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.58.0...v1.59.0) (2026-12-21)
+
+
+### ✨ Features ✨
+
+* visit streak from daily Visit rows ([7067c09](https://github.com/AtomiCloud/alcohol.zinc/commit/7067c09c889d73fcd54096010a08ad6eb54f3233))
+
+## [1.58.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.57.1...v1.58.0) (2026-12-20)
+
+
+### ✨ Features ✨
+
+* keep and revoke Sign in with Apple tokens ([06030cc](https://github.com/AtomiCloud/alcohol.zinc/commit/06030ccbf7fd62728f107700100d2ea87ffe8048))
+
+## [1.57.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.57.0...v1.57.1) (2026-12-19)
+
+
+### 🐛 Bug Fixes 🐛
+
+* stable charity search order ([#134](https://github.com/AtomiCloud/alcohol.zinc/issues/134)) ([5370977](https://github.com/AtomiCloud/alcohol.zinc/commit/5370977bc1eb3732a1df5747c56ed487a24fc7d7))
+
+## [1.57.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.56.1...v1.57.0) (2026-12-19)
+
+
+### ✨ Features ✨
+
+* habit picture key ([#133](https://github.com/AtomiCloud/alcohol.zinc/issues/133)) ([b6b6f5f](https://github.com/AtomiCloud/alcohol.zinc/commit/b6b6f5fb84f6f262dd522601d33f31ff6e201152))
+
+## [1.56.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.56.0...v1.56.1) (2026-12-19)
+
+
+### 🐛 Bug Fixes 🐛
+
+* send each habit's first day in the overview ([#132](https://github.com/AtomiCloud/alcohol.zinc/issues/132)) ([126f640](https://github.com/AtomiCloud/alcohol.zinc/commit/126f640192d5f027f205b6298ab3e2e75ee5a041))
+
 ## [1.56.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.55.0...v1.56.0) (2026-12-01)
 
 

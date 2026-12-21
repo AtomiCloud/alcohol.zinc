@@ -162,6 +162,7 @@ public class Server(
     services.AddHostedService<App.Modules.Disbursement.DisbursementHostedService>();
     services.AddHostedService<App.Modules.Subscription.SubscriptionRenewalHostedService>();
     services.AddHostedService<App.Modules.Strava.StravaWebhookHostedService>();
+    services.AddHostedService<App.Modules.Apple.AppleRevocationHostedService>();
     services.AddHostedService<App.Modules.Protection.FreezeWeeklyHostedService>();
     services.AddHostedService<App.Modules.Challenge.ChallengeHostedService>();
 

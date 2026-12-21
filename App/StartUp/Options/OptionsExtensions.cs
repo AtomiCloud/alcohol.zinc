@@ -150,6 +150,9 @@ public static class OptionsExtensions
     // Register Strava (proof plugin) Options
     services.RegisterOption<StravaOption>(StravaOption.Key);
 
+    // Register Sign in with Apple (token revoke on account deletion) Options
+    services.RegisterOption<AppleOption>(AppleOption.Key);
+
     // Register Habit Options
     services.RegisterOption<HabitOption>(HabitOption.Key);
 

@@ -338,6 +338,78 @@ public class RequestValidationTests : IAsyncLifetime
     (await _db.Habits.AsNoTracking().SingleAsync(h => h.Id == habitId)).Version.Should().Be(1, "the update rolled back");
   }
 
+  // ---- POST / PUT Habit: picture key ----
+
+  private static HabitVersionRes Ok(ActionResult<HabitVersionRes> r) =>
+    r.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<HabitVersionRes>().Subject;
+
+  private static UpdateHabitReq Edit(string? pictureKey) =>
+    new("Run 5 km", ["Monday"], null, "0", null, true, Tz, PictureKey: pictureKey);
+
+  private Task<string?> StoredPictureKey(Guid habitId) =>
+    _db.Habits.AsNoTracking().Where(h => h.Id == habitId).Select(h => h.PictureKey).SingleAsync();
+
+  // The key is the habit's: create sets it (trimmed); an update without one (an older app build),
+  // or with null or blank, keeps it; a new key replaces it. Any well-shaped key is accepted, as
+  // the app owns the list. Every habit response returns it.
+  [SkippableFact]
+  public async Task PictureKey_SetOnCreate_KeptUnlessReplaced()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var (userId, _, _) = await SeedUser();
+    var controller = Habits(userId);
+
+    var created = Ok(await controller.Create(userId,
+      new CreateHabitReq("Run 5 km", ["Monday"], null, "0", null, Tz, PictureKey: "  run_5k-2  ")));
+    created.PictureKey.Should().Be("run_5k-2");
+    (await StoredPictureKey(created.HabitId)).Should().Be("run_5k-2");
+
+    Ok(await controller.Update(userId, created.HabitId,
+      new UpdateHabitReq("Run 5 km", ["Monday"], null, "0", null, true, Tz))).PictureKey.Should().Be("run_5k-2");
+    Ok(await controller.Update(userId, created.HabitId, Edit(null))).PictureKey.Should().Be("run_5k-2");
+    Ok(await controller.Update(userId, created.HabitId, Edit("   "))).PictureKey.Should().Be("run_5k-2");
+    (await StoredPictureKey(created.HabitId)).Should().Be("run_5k-2");
+
+    var replaced = Ok(await controller.Update(userId, created.HabitId, Edit("not-a-known-picture")));
+    replaced.PictureKey.Should().Be("not-a-known-picture");
+    replaced.Version.Should().Be(5);
+    Ok(await controller.GetCurrentHabitVersion(userId, created.HabitId)).PictureKey.Should().Be("not-a-known-picture");
+
+    var plain = Ok(await controller.Create(userId, Habit(["Monday"])));
+    plain.PictureKey.Should().BeNull();
+    var listed = (await controller.SearchHabits(userId, new SearchHabitQuery(null, null, null, null, 10, 0)))
+      .Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<List<HabitVersionRes>>().Subject;
+    listed.ToDictionary(h => h.HabitId, h => h.PictureKey).Should().Equal(new Dictionary<Guid, string?>
+    {
+      [created.HabitId] = "not-a-known-picture", [plain.HabitId] = null
+    });
+  }
+
+  [SkippableTheory]
+  [InlineData("Run")]
+  [InlineData("run 5k")]
+  [InlineData("run.5k")]
+  [InlineData("caf\u00e9")]
+  [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")] // 33 characters
+  public async Task PictureKey_BadShape_Is400AndNotStored(string key)
+  {
+    Skip.If(_conn == null, SkipReason);
+    var (userId, _, _) = await SeedUser();
+
+    var create = Habits(userId);
+    Status(await create.Create(userId,
+      new CreateHabitReq("Run 5 km", ["Monday"], null, "0", null, Tz, PictureKey: key))).Should().Be(400);
+    ErrorFields(create).Should().Contain("PictureKey");
+    (await StoredDays(userId)).Should().BeEmpty();
+
+    var created = Ok(await Habits(userId).Create(userId,
+      new CreateHabitReq("Run 5 km", ["Monday"], null, "0", null, Tz, PictureKey: new string('k', 32))));
+    var update = Habits(userId);
+    Status(await update.Update(userId, created.HabitId, Edit(key))).Should().Be(400);
+    ErrorFields(update).Should().Contain("PictureKey");
+    (await StoredPictureKey(created.HabitId)).Should().Be(new string('k', 32));
+  }
+
   // ---- PUT Configuration/{userId}/{id}: timezone ----
 
   [SkippableTheory]

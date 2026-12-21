@@ -19,9 +19,10 @@ namespace Domain.Habit
         // otherwise it must be the user's own non-deleted routine (NotFoundException failure).
         // Refuses (TierInsufficient) when the user already has the quota's number of habits.
         Task<Result<HabitVersionPrincipal>> Create(string userId, HabitVersionRecord versionRecord, Guid? routineId,
-            Entitlement.Quota habits);
-        // Creates new version + updates enabled status
-        Task<Result<HabitVersionPrincipal?>> Update(Guid habitId, string userId, HabitVersionRecord versionRecord, bool enabled);
+            Entitlement.Quota habits, string? pictureKey = null);
+        // Creates new version + updates enabled status. pictureKey null keeps the habit's stored picture.
+        Task<Result<HabitVersionPrincipal?>> Update(Guid habitId, string userId, HabitVersionRecord versionRecord, bool enabled,
+            string? pictureKey = null);
         Task<Result<Unit?>> Delete(Guid habitId, string userId);                              // Soft delete habit
 
         // Pauses the user's listed live habits: they get no checks and don't count toward the habit

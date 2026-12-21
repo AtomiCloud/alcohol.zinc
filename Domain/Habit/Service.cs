@@ -25,14 +25,18 @@ public class HabitService(
   public Task<Result<HabitVersionPrincipal?>> GetCurrentHabitVersion(string userId, Guid habitId)
     => repo.GetCurrentVersion(userId, habitId);
 
-  public Task<Result<HabitVersionPrincipal>> Create(string userId, HabitVersionRecord versionRecord, Guid? routineId)
+  public Task<Result<List<HabitPrincipal>>> GetHabits(string userId, List<Guid> habitIds)
+    => repo.GetHabits(habitIds).Then(habits => habits.Where(h => h.UserId == userId).ToList(), Errors.MapNone);
+
+  public Task<Result<HabitVersionPrincipal>> Create(string userId, HabitVersionRecord versionRecord, Guid? routineId,
+    string? pictureKey = null)
   {
     return entitlementService.HabitQuota(userId)
-      .ThenAwait(quota => repo.Create(userId, versionRecord, routineId, quota));
+      .ThenAwait(quota => repo.Create(userId, versionRecord, routineId, quota, pictureKey));
   }
 
   public async Task<Result<HabitVersionPrincipal?>> Update(string userId, Guid habitId,
-    HabitVersionRecord versionRecord, bool enabled)
+    HabitVersionRecord versionRecord, bool enabled, string? pictureKey = null)
   {
     // First verify the habit belongs to the user
     var habitResult = await repo.GetHabit(habitId);
@@ -59,7 +63,7 @@ public class HabitService(
       if (allowed.IsFailure()) return allowed.FailureOrDefault();
     }
 
-    var updated = await repo.Update(habitId, userId, versionRecord, enabled);
+    var updated = await repo.Update(habitId, userId, versionRecord, enabled, pictureKey);
     if (updated.IsSuccess() && updated.Get() != null)
     {
       // Days, deadline or enabled may have changed: move this habit's pending checks.

@@ -40,7 +40,7 @@ public class HabitController(
     var result = await this.GuardAsync(userId)
       .ThenAwait(_ => searchHabitQueryValidator.ValidateAsyncResult(query, "Invalid Search Habit Query"))
       .ThenAwait(_ => service.SearchHabits(query.ToDomain(userId)))
-      .Then(habits => habits.Select(h => h.ToRes()).ToList(), Errors.MapNone);
+      .ThenAwait(habits => WithPictures(userId, habits));
 
     return this.ReturnResult(result);
   }
@@ -50,7 +50,7 @@ public class HabitController(
   {
     var result = await this.GuardAsync(userId)
       .ThenAwait(_ => service.GetCurrentHabitVersion(userId, id))
-      .Then(x => x?.ToRes(), Errors.MapNone);
+      .ThenAwait(x => WithPicture(userId, x));
 
     return this.ReturnNullableResult(result, new EntityNotFound(
         "Habit Not Found", typeof(HabitVersionPrincipal), id.ToString()));
@@ -61,8 +61,10 @@ public class HabitController(
   {
     var result = await this.GuardAsync(userId)
       .ThenAwait(_ => createHabitReqValidator.ValidateAsyncResult(req, "Invalid CreateHabitReq"))
-      .ThenAwait(_ => service.Create(userId, req.ToVersionRecord(), req.RoutineId))
-      .Then(h => h.ToRes(), Errors.MapNone);
+      .ThenAwait(_ => service.Create(userId, req.ToVersionRecord(), req.RoutineId,
+        HabitReqRules.NormalizePictureKey(req.PictureKey)))
+      .ThenAwait(h => WithPicture(userId, h))
+      .Then(h => h!, Errors.MapNone);
 
     return this.ReturnResult(result);
   }
@@ -72,8 +74,9 @@ public class HabitController(
   {
     var result = await this.GuardAsync(userId)
         .ThenAwait(_ => updateHabitReqValidator.ValidateAsyncResult(req, "Invalid UpdateHabitReq"))
-        .ThenAwait(validReq => service.Update(userId, id, validReq.ToVersionRecord(), req.Enabled))
-        .Then(h => h?.ToRes(), Errors.MapNone);
+        .ThenAwait(validReq => service.Update(userId, id, validReq.ToVersionRecord(), req.Enabled,
+          HabitReqRules.NormalizePictureKey(req.PictureKey)))
+        .ThenAwait(h => WithPicture(userId, h));
 
     return this.ReturnNullableResult(result, new EntityNotFound(
         "Habit Not Found", typeof(HabitVersionPrincipal), id.ToString()));
@@ -184,6 +187,20 @@ public class HabitController(
         Errors.MapNone);
     return this.ReturnResult(result);
   }
+
+  // A version doesn't carry its habit's picture key: read the habits' keys in one query.
+  private Task<Result<List<HabitVersionRes>>> WithPictures(string userId, List<HabitVersionPrincipal> versions) =>
+    service.GetHabits(userId, versions.Select(v => v.HabitId).Distinct().ToList())
+      .Then(habits =>
+      {
+        var keys = habits.ToDictionary(h => h.Id, h => h.Record.PictureKey);
+        return versions.Select(v => v.ToRes(keys.GetValueOrDefault(v.HabitId))).ToList();
+      }, Errors.MapNone);
+
+  private Task<Result<HabitVersionRes?>> WithPicture(string userId, HabitVersionPrincipal? version) =>
+    version == null
+      ? Task.FromResult<Result<HabitVersionRes?>>((HabitVersionRes?)null)
+      : WithPictures(userId, [version]).Then(res => (HabitVersionRes?)res[0], Errors.MapNone);
 
   [Authorize, HttpGet("{userId}/overview")]
   public async Task<ActionResult<HabitOverviewResponse>> GetOverview(string userId, [FromQuery] OverviewQuery query)

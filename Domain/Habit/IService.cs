@@ -6,8 +6,13 @@ public interface IHabitService
 {
   Task<Result<List<HabitVersionPrincipal>>> SearchHabits(HabitSearch habitSearch);
   Task<Result<HabitVersionPrincipal?>> GetCurrentHabitVersion(string userId, Guid habitId);
-  Task<Result<HabitVersionPrincipal>> Create(string userId, HabitVersionRecord versionRecord, Guid? routineId);
-  Task<Result<HabitVersionPrincipal?>> Update(string userId, Guid habitId, HabitVersionRecord versionRecord, bool enabled);
+  // The user's live habits among habitIds (habit-level fields such as the picture key).
+  Task<Result<List<HabitPrincipal>>> GetHabits(string userId, List<Guid> habitIds);
+  Task<Result<HabitVersionPrincipal>> Create(string userId, HabitVersionRecord versionRecord, Guid? routineId,
+    string? pictureKey = null);
+  // pictureKey null keeps the habit's stored picture.
+  Task<Result<HabitVersionPrincipal?>> Update(string userId, Guid habitId, HabitVersionRecord versionRecord, bool enabled,
+    string? pictureKey = null);
   Task<Result<Unit?>> Delete(Guid habitId, string userId);
   // Moves the listed habits to the top in the given order; returns the user's final order.
   Task<Result<List<Guid>>> Reorder(string userId, List<Guid> habitIds);
