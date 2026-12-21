@@ -279,7 +279,8 @@ public class ChallengeIntegrationTests : IAsyncLifetime
 
     var first = await Challenges().Create("mia", circleId, Walk(Thu), ["sam"], Habit(Sg), Now);
     first.IsSuccess().Should().BeTrue("a Free user at 2 of 2 personal habits can still host");
-    (await Challenges().Create("mia", circleId, Walk(Thu.AddDays(7)), ["jo"], Habit(Sg), Now)).IsSuccess().Should().BeTrue();
+    var second = await Challenges().Create("mia", circleId, Walk(Thu.AddDays(7)), ["jo"], Habit(Sg), Now);
+    second.IsSuccess().Should().BeTrue();
     var full = (await Challenges().Create("mia", circleId, Walk(Thu, 4), ["jo"], Habit(Sg), Now)).FailureOrDefault();
     full.Should().BeOfType<ChallengeException>().Which.Slots.Should()
       .Be(new ChallengeSlots("free", 2, 2, Thu.AddDays(7)));
@@ -295,8 +296,16 @@ public class ChallengeIntegrationTests : IAsyncLifetime
     (await _db.Habits.AsNoTracking().SingleAsync(h => h.ChallengeId == first.Get().Principal.Id)).DeletedAt
       .Should().NotBeNull();
     (await Challenges().Slots("mia")).Get().Used.Should().Be(1);
-    (await Items("sam", InboxKinds.ChallengeCancelled)).Should().ContainSingle();
+    (await Items("sam", InboxKinds.ChallengeCancelled)).Should().ContainSingle().Which.Title.Should().Be("We needed 2 people");
     (await _db.CircleMembers.CountAsync(m => m.CircleId == circleId)).Should().Be(3, "everyone keeps the circle");
+
+    // Mia cancels the second one herself: Jo hears who cancelled, Mia gets no new item, the slot frees.
+    (await Challenges().Cancel("mia", second.Get().Principal.Id, Now)).Get().Should().NotBeNull();
+    (await Items("jo", InboxKinds.ChallengeCancelled)).Should().ContainSingle().Which.Title
+      .Should().Be("mia cancelled the challenge");
+    (await Items("mia", InboxKinds.ChallengeCancelled)).Should().ContainSingle("only the automatic cancel tells the host")
+      .Which.Title.Should().Be("We needed 2 people");
+    (await Challenges().Slots("mia")).Get().Used.Should().Be(0);
   }
 
   [SkippableFact]

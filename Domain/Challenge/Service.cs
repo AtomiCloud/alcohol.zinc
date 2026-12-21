@@ -280,7 +280,10 @@ public class ChallengeService(
     var started = CheckWindow.LocalDate(nowUtc, CheckWindow.Resolve(host.Timezone)) >= challenge.Principal.Record.StartDate;
     if (challenge.Principal.Status is not (ChallengeStatus.Upcoming or ChallengeStatus.Active) || started)
       return new InvalidRequestException("challengeId", "A challenge can only be cancelled before it starts");
-    return await CancelAndTell(challenge, nowUtc) ? new Unit() : (Unit?)null;
+    // The host knows; everyone else hears who cancelled (not "We needed 2 people").
+    return await CancelAndTell(challenge, nowUtc, $"{host.User.Username} cancelled the challenge", userId)
+      ? new Unit()
+      : (Unit?)null;
   }
 
   public async Task<Result<Unit?>> Mute(string userId, Guid challengeId, bool muted)
@@ -492,7 +495,7 @@ public class ChallengeService(
   {
     var joined = Taking(c);
     if (joined.Count < ChallengeRules.MinParticipants)
-      return await CancelAndTell(c, nowUtc) ? 1 : 0;
+      return await CancelAndTell(c, nowUtc, "We needed 2 people") ? 1 : 0;
     if (!(bool)await repo.Activate(c.Principal.Id)) return 0;
     foreach (var p in joined)
       await CircleService.Notify(logger, inbox, p.User.UserId, new InboxNotificationRecord
@@ -506,14 +509,15 @@ public class ChallengeService(
     return 1;
   }
 
-  private async Task<bool> CancelAndTell(Challenge c, DateTime nowUtc)
+  private async Task<bool> CancelAndTell(Challenge c, DateTime nowUtc, string title, string? skipUserId = null)
   {
     if (!(bool)await repo.Cancel(c.Principal.Id, nowUtc)) return false;
-    foreach (var p in c.Participants.Where(p => p.Record.Status is ParticipantStatus.Joined or ParticipantStatus.Invited))
+    foreach (var p in c.Participants.Where(p =>
+               p.Record.Status is ParticipantStatus.Joined or ParticipantStatus.Invited && p.User.UserId != skipUserId))
       await CircleService.Notify(logger, inbox, p.User.UserId, new InboxNotificationRecord
       {
         Kind = InboxKinds.ChallengeCancelled,
-        Title = "We needed 2 people",
+        Title = title,
         Body = ChallengeTexts.Body(c.Principal.Record.Task, "Nothing started. No charges."),
         Data = JsonSerializer.Serialize(new { challengeId = c.Principal.Id }),
         DedupeKey = $"{InboxKinds.ChallengeCancelled}:{c.Principal.Id}",

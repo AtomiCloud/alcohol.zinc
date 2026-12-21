@@ -44,6 +44,15 @@ public static class HabitMapper
             pictureKey
         );
 
+    // With the habit itself: its picture key and, for a challenge habit, its challenge and dates.
+    public static HabitVersionRes ToRes(this HabitVersionPrincipal hv, HabitRecord? habit) =>
+        hv.ToRes(habit?.PictureKey) with
+        {
+            ChallengeId = habit?.ChallengeId,
+            StartsOn = habit?.StartsOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            EndsOn = habit?.EndsOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        };
+
     public static HabitVersionRecord ToVersionRecord(this CreateHabitReq req) =>
         new ()
         {
