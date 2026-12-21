@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace IntTest.Device;
 
+[Collection(DbIntegrationCollection.Name)]
 public class DeviceIntegrationTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed device tests.";
