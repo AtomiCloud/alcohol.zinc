@@ -1,3 +1,10 @@
+## [1.60.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.59.0...v1.60.0) (2026-12-21)
+
+
+### ✨ Features ✨
+
+* add friend quests circles, challenges and device tokens ([#137](https://github.com/AtomiCloud/alcohol.zinc/issues/137)) ([cf242b3](https://github.com/AtomiCloud/alcohol.zinc/commit/cf242b30d772eb41b9932216ae0acc6f9f88376e))
+
 ## [1.59.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.58.0...v1.59.0) (2026-12-21)
 
 
