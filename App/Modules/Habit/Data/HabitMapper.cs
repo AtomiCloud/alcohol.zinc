@@ -14,7 +14,10 @@ namespace App.Modules.Habit.Data
                 Enabled = data.Enabled,
                 RoutineId = data.RoutineId,
                 CreatedAt = data.CreatedAt,
-                Paused = data.Paused
+                Paused = data.Paused,
+                ChallengeId = data.ChallengeId,
+                StartsOn = data.StartsOn,
+                EndsOn = data.EndsOn
             };
         }
 

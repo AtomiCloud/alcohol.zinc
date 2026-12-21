@@ -48,6 +48,7 @@ public static class InboxMapper
       Id = data.Id,
       UserId = data.UserId,
       CreatedAtUtc = data.CreatedAtUtc,
+      UpdatedAtUtc = data.UpdatedAtUtc,
       ReadAtUtc = data.ReadAtUtc,
       Record = data.ToRecord() with
       {

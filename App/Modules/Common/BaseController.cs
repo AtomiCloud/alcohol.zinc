@@ -78,11 +78,34 @@ public class AtomiControllerBase(IAuthHelper h) : ControllerBase
         FriendRequestError.Resolved => this.Error(HttpStatusCode.Conflict, new FriendRequestResolved()),
         _ => this.Error(HttpStatusCode.Forbidden, new FriendRequestWrongRole()),
       },
+      Domain.Challenge.ChallengeException ce => this.MapChallenge(ce),
       Auth.HandoffNotAvailableException hna => this.Error(HttpStatusCode.Forbidden,
         new HandoffNotAvailable(hna.Platform, hna.Storefront)),
       _ => throw new AggregateException("Unhandled Exception", e),
     };
   }
+
+  private ActionResult MapChallenge(Domain.Challenge.ChallengeException e) => e.Error switch
+  {
+    Domain.Challenge.ChallengeError.CircleFull => this.Error(HttpStatusCode.Conflict, new CircleFull()),
+    Domain.Challenge.ChallengeError.InviteExpired => this.Error(HttpStatusCode.Gone, new InviteExpired()),
+    Domain.Challenge.ChallengeError.InviteLinkRevoked => this.Error(HttpStatusCode.Gone, new InviteLinkRevoked()),
+    Domain.Challenge.ChallengeError.InviteCancelled => this.Error(HttpStatusCode.Gone, new InviteCancelled()),
+    Domain.Challenge.ChallengeError.NotCircleOwner => this.Error(HttpStatusCode.Forbidden, new NotCircleOwner()),
+    Domain.Challenge.ChallengeError.SlotsFull => this.Error(HttpStatusCode.Conflict, new ChallengeSlotsFull
+    {
+      Tier = e.Slots?.Tier ?? string.Empty,
+      Used = e.Slots?.Used ?? 0,
+      Limit = e.Slots?.Limit ?? 0,
+      NextOpensOn = e.Slots?.NextOpensOn?.ToString("yyyy-MM-dd"),
+    }),
+    Domain.Challenge.ChallengeError.JoinClosed => this.Error(HttpStatusCode.Conflict, new ChallengeJoinClosed()),
+    Domain.Challenge.ChallengeError.StartTooSoon => this.Error(HttpStatusCode.BadRequest,
+      new ChallengeStartTooSoon { EarliestStartDate = e.EarliestStartDate?.ToString("yyyy-MM-dd") }),
+    Domain.Challenge.ChallengeError.HabitLocked => this.Error(HttpStatusCode.Conflict, new ChallengeHabitLocked()),
+    Domain.Challenge.ChallengeError.AlreadyNudged => this.Error(HttpStatusCode.Conflict, new AlreadyNudged()),
+    _ => this.Error(HttpStatusCode.Conflict, new NudgeNotAllowed { Reason = e.Reason ?? string.Empty }),
+  };
 
   private ActionResult<T> MapException<T>(Exception e)
   {

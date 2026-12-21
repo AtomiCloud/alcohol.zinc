@@ -28,6 +28,9 @@ public class SubscriptionTierOption
 
   [Range(0, int.MaxValue)] public int HabitsMax { get; set; }
 
+  // Challenges at once, separate from personal habits.
+  [Range(0, int.MaxValue)] public int ChallengesMax { get; set; }
+
   [Range(0, int.MaxValue)] public int SkipsMonthly { get; set; }
 
   [Range(0, int.MaxValue)] public int VacationWindowsYearly { get; set; }

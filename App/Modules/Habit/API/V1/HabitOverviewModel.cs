@@ -30,7 +30,10 @@ public record HabitOverviewHabitRes(
   string? HabitTime,              // "HH:mm" or null: when the user plans to do it
   bool CanUndo,                   // today's Done was tapped in the app and the day hasn't settled: it can be undone
   string? SuspendedProof,         // stored proof the plan doesn't run ("strava" on Free), kept for an upgrade; else null
-  bool Paused                     // no checks and not counted toward the plan's habit limit; resume to bring it back
+  bool Paused,                    // no checks and not counted toward the plan's habit limit; resume to bring it back
+  string? ChallengeId = null,     // challenge habit: its challenge; null for personal habits
+  string? StartsOn = null,        // yyyy-MM-dd: a challenge habit's first date
+  string? EndsOn = null           // yyyy-MM-dd: a challenge habit's last date
 );
 
 public record StakeRes(decimal Amount, string Currency);

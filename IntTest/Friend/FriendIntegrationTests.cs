@@ -59,10 +59,13 @@ public class FriendIntegrationTests : IAsyncLifetime
       if (fail) return Task.FromResult<Result<InboxNotificationPrincipal>>(new InvalidOperationException("inbox down"));
       return Task.FromResult<Result<InboxNotificationPrincipal>>(new InboxNotificationPrincipal
       {
-        Id = Guid.NewGuid(), UserId = userId, CreatedAtUtc = DateTime.UtcNow, Record = record
+        Id = Guid.NewGuid(), UserId = userId, CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow,
+        Record = record
       });
     }
 
+    public Task<Result<InboxNotificationPrincipal>> Upsert(string userId, InboxNotificationRecord record, bool bump) =>
+      throw new NotImplementedException();
     public Task<Result<List<InboxNotificationPrincipal>>> Search(InboxSearch search) => throw new NotImplementedException();
     public Task<Result<int>> UnreadCount(string userId) => throw new NotImplementedException();
     public Task<Result<Unit?>> MarkRead(string userId, Guid id) => throw new NotImplementedException();

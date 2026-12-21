@@ -80,6 +80,27 @@ public class HabitPauseTests : IAsyncLifetime
     (await OpenChecks(h4)).Should().Be(0, "the scheduler opens no checks for a paused habit");
   }
 
+  // Challenge habits use challenge slots: a plan drop never pauses them or counts them.
+  [SkippableFact]
+  public async Task CancelLands_NeverPausesAChallengeHabit()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var user = await SeedUser();
+    var challengeHabit = await SeedHabit(user, 0);
+    await _db.Habits.Where(h => h.Id == challengeHabit)
+      .ExecuteUpdateAsync(s => s.SetProperty(h => h.ChallengeId, Guid.NewGuid()));
+    var (h1, h2, h3) = (await SeedHabit(user, 1), await SeedHabit(user, 2), await SeedHabit(user, 3));
+    await SeedSub(user, "pro", Now.AddMinutes(-1), cancel: true);
+
+    (await Management().ProcessRenewals(Now, 10)).IsSuccess().Should().BeTrue();
+
+    (await PausedIds(user)).Should().BeEquivalentTo([h3],
+      "the oldest challenge habit takes no personal place: the 2 oldest personal habits stay");
+    (await Pause().Pause(user, challengeHabit)).FailureOrDefault().Should()
+      .BeOfType<Domain.Challenge.ChallengeException>("leaving the challenge is the way out");
+    _ = (h1, h2);
+  }
+
   [SkippableFact]
   public async Task SavedChoice_IsKeptWhenTheCancelLands_ThenCleared()
   {

@@ -267,6 +267,7 @@ public sealed class FakeEntitlementService : IEntitlementService
   public Task<Result<Quota>> HabitQuota(string userId) => throw new NotImplementedException();
   public Task<Result<Quota>> HabitQuotaFor(string tier) => throw new NotImplementedException();
   public Task<Result<Quota>> SkipQuota(string userId) => throw new NotImplementedException();
+  public Task<Result<Quota>> ChallengeQuota(string userId) => throw new NotImplementedException();
   public Task<Result<Quota>> VacationWindowQuota(string userId) => throw new NotImplementedException();
   public Task<Result<Quota>> VacationMaxDaysQuota(string userId) => throw new NotImplementedException();
 

@@ -25,6 +25,8 @@ public class EntitlementService(
 
   public Task<Result<Quota>> SkipQuota(string userId) => this.Quota(userId, EntitlementKeys.SkipsMonthly);
 
+  public Task<Result<Quota>> ChallengeQuota(string userId) => this.Quota(userId, EntitlementKeys.ChallengesMax);
+
   public Task<Result<Quota>> VacationWindowQuota(string userId) =>
     this.Quota(userId, EntitlementKeys.VacationWindowsYearly);
 

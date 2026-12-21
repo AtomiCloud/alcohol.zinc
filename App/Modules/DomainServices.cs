@@ -125,6 +125,20 @@ public static class DomainServices
       .AutoTrace<IInboxService>();
     s.AddScoped<IInboxRepository, InboxRepository>()
       .AutoTrace<IInboxRepository>();
+    // FRIEND QUESTS (circles and challenges) and push device tokens
+    s.AddScoped<Domain.Circle.ICircleService, Domain.Circle.CircleService>()
+      .AutoTrace<Domain.Circle.ICircleService>();
+    s.AddScoped<Domain.Circle.ICircleRepository, App.Modules.Challenge.Data.CircleRepository>()
+      .AutoTrace<Domain.Circle.ICircleRepository>();
+    s.AddScoped<Domain.Challenge.IChallengeService, Domain.Challenge.ChallengeService>()
+      .AutoTrace<Domain.Challenge.IChallengeService>();
+    s.AddScoped<ICheckObserver>(sp => sp.GetRequiredService<Domain.Challenge.IChallengeService>());
+    s.AddScoped<Domain.Challenge.IChallengeRepository, App.Modules.Challenge.Data.ChallengeRepository>()
+      .AutoTrace<Domain.Challenge.IChallengeRepository>();
+    s.AddScoped<Domain.Device.IDeviceService, Domain.Device.DeviceService>()
+      .AutoTrace<Domain.Device.IDeviceService>();
+    s.AddScoped<Domain.Device.IDeviceRepository, App.Modules.Device.Data.DeviceRepository>()
+      .AutoTrace<Domain.Device.IDeviceRepository>();
     s.AddScoped<IFriendStakeService, FriendStakeService>()
       .AutoTrace<IFriendStakeService>();
     s.AddScoped<IFriendStakeRepository, FriendStakeRepository>()

@@ -13,6 +13,13 @@ namespace Domain.Habit
         public Guid? RoutineId { get; init; }          // Owning routine (null only for rows written before routines existed)
         public DateTime CreatedAt { get; init; }       // Set by the repository; "oldest" habits keep their place on a downgrade
         public bool Paused { get; init; }              // No checks and not counted toward the habit limit; set by the repository
+
+        // A challenge habit: checks only from StartsOn to EndsOn, in its own (locked) timezone. It uses a
+        // challenge slot, never counts toward HabitsMax and is never paused by a plan drop. Set by the
+        // challenge repository; null for personal habits.
+        public Guid? ChallengeId { get; init; }
+        public DateOnly? StartsOn { get; init; }
+        public DateOnly? EndsOn { get; init; }
     }
 
     public record HabitPrincipal

@@ -16,7 +16,8 @@ public class CheckService(
   IStakeRegistry stakes,
   IEffectiveSetup setup,
   ICheckSettlePolicy settlePolicy,
-  ILogger<CheckService> logger
+  ILogger<CheckService> logger,
+  IEnumerable<ICheckObserver>? observers = null
 ) : ICheckService
 {
   public const string ManualProof = "manual";
@@ -210,7 +211,26 @@ public class CheckService(
     });
     if (settled.IsFailure()) return settled.FailureOrDefault(); // e.g. the user's lock was busy
     var outcome = settled.Get();
-    return outcome is { Adopted: false } ? outcome.Execution : null;
+    if (outcome is not { Adopted: false }) return (HabitExecutionPrincipal?)null;
+    await Observe(habit.UserId, habitId, check.Record.LocalDate, status, now);
+    return outcome.Execution;
+  }
+
+  // Tells observers (challenges) about a user's change. Never fails the change itself.
+  private async Task Observe(string userId, Guid habitId, DateOnly date, CheckStatus status, DateTime now)
+  {
+    foreach (var o in observers ?? [])
+    {
+      try
+      {
+        await o.OnCheckChanged(userId, habitId, date, status, now);
+      }
+      catch (Exception e)
+      {
+        logger.LogError(e, "Check observer {Observer} failed for HabitId={HabitId} Date={Date}", o.GetType().Name,
+          habitId, date);
+      }
+    }
   }
 
   public async Task<Result<CheckPrincipal?>> PendingCheckAt(string userId, Guid habitId, DateTime atUtc,
@@ -249,7 +269,9 @@ public class CheckService(
     });
     if (settled.IsFailure()) return settled.FailureOrDefault(); // e.g. the month's skips are used up
     var outcome = settled.Get();
-    return outcome is { Adopted: false } ? outcome.Execution : null;
+    if (outcome is not { Adopted: false }) return (HabitExecutionPrincipal?)null;
+    await Observe(habit.UserId, habitId, check.Record.LocalDate, CheckStatus.Skipped, now);
+    return outcome.Execution;
   }
 
   public async Task<Result<CheckPrincipal>> Undo(string userId, Guid habitId, DateOnly? localDate, bool tagged,
@@ -282,9 +304,10 @@ public class CheckService(
     var current = (CheckPrincipal?)await repo.Get(habitId, date);
     if (current == null)
       return new NotFoundException("Habit has no check on that day", typeof(CheckPrincipal), $"{habitId}/{date:yyyy-MM-dd}");
-    return current.Record.Status == CheckStatus.Pending
-      ? current
-      : new CheckNotUndoableException(current.Record.Status, current.Record.SettledBy);
+    if (current.Record.Status != CheckStatus.Pending)
+      return new CheckNotUndoableException(current.Record.Status, current.Record.SettledBy);
+    await Observe(userId, habitId, date, CheckStatus.Pending, now);
+    return current;
   }
 
   // The Pending check whose window contains `at`. If two windows ever overlap, the earlier

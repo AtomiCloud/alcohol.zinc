@@ -43,6 +43,16 @@ public class HabitService(
       return (HabitVersionPrincipal?)null;
     }
 
+    // A challenge habit keeps the shared task, days and locked timezone, and stays on until the
+    // challenge ends: leaving the challenge is the way out. Reminder, time and stake stay editable.
+    if (habit.Record.ChallengeId != null)
+    {
+      var current = (HabitVersionPrincipal?)await repo.GetCurrentVersion(userId, habitId);
+      if (current == null) return (HabitVersionPrincipal?)null;
+      if (!enabled || ChangesSharedParts(current.Record, versionRecord))
+        return new Challenge.ChallengeException(Challenge.ChallengeError.HabitLocked);
+    }
+
     if (enabled && !habit.Record.Enabled)
     {
       var allowed = await entitlementService.EnsureHabitsAllowed(userId);
@@ -59,10 +69,19 @@ public class HabitService(
     return updated;
   }
 
-  public Task<Result<Unit?>> Delete(Guid habitId, string userId)
+  public async Task<Result<Unit?>> Delete(Guid habitId, string userId)
   {
-    return repo.Delete(habitId, userId);
+    var habit = (HabitPrincipal?)await repo.GetHabit(habitId);
+    if (habit is { Record.ChallengeId: not null } && habit.UserId == userId)
+      return new Challenge.ChallengeException(Challenge.ChallengeError.HabitLocked);
+    return await repo.Delete(habitId, userId);
   }
+
+  // The parts every member of a challenge shares: the task, the days and the locked timezone.
+  public static bool ChangesSharedParts(HabitVersionRecord current, HabitVersionRecord next) =>
+    current.Task != next.Task || current.Timezone != next.Timezone
+    || !current.DaysOfWeek.Select(d => d.ToLowerInvariant()).ToHashSet()
+      .SetEquals(next.DaysOfWeek.Select(d => d.ToLowerInvariant()));
 
   public Task<Result<List<Guid>>> Reorder(string userId, List<Guid> habitIds)
   {

@@ -29,7 +29,10 @@ public record HabitRes(
     bool Enabled,            // Whether habit is enabled
     Guid? RoutineId,         // Owning routine (null for habits created before routines existed)
     int SortOrder,           // Position in the user's habit list
-    bool Paused              // No checks and not counted toward the plan's habit limit
+    bool Paused,             // No checks and not counted toward the plan's habit limit
+    Guid? ChallengeId = null, // Challenge habit (uses a challenge slot); null for personal habits
+    string? StartsOn = null, // yyyy-MM-dd: a challenge habit's first date; null for personal habits
+    string? EndsOn = null    // yyyy-MM-dd: a challenge habit's last date; null for personal habits
 );
 
 public record ReorderHabitsReq(

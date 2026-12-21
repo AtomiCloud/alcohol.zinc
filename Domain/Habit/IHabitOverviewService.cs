@@ -33,7 +33,11 @@ public record HabitOverviewItem
   // instead. Null when nothing is suspended. An upgrade brings it back.
   string? SuspendedProof,
   // Paused (by a plan drop or the user): no checks, not counted toward the habit limit.
-  bool Paused
+  bool Paused,
+  // A challenge habit: its challenge and dates (Timezone is then its locked timezone). Null otherwise.
+  Guid? ChallengeId = null,
+  DateOnly? StartsOn = null,
+  DateOnly? EndsOn = null
 );
 
 public record HabitOverviewSearch(string UserId, int Limit, int Skip);

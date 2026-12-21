@@ -10,6 +10,8 @@ public interface IEntitlementService
   // The habit limit of a given plan, e.g. the one a scheduled downgrade lands on.
   Task<Result<Quota>> HabitQuotaFor(string tier);
   Task<Result<Quota>> SkipQuota(string userId);
+  // Challenges at once (challenge slots), separate from the habit limit.
+  Task<Result<Quota>> ChallengeQuota(string userId);
   Task<Result<Quota>> VacationWindowQuota(string userId);
   // Not counted: the longest single vacation, in days (both ends included).
   Task<Result<Quota>> VacationMaxDaysQuota(string userId);

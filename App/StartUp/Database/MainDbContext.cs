@@ -1,7 +1,9 @@
 using App.Modules.Causes.Data;
+using App.Modules.Challenge.Data;
 using App.Modules.Charities.Data;
 using App.Modules.Check.Data;
 using App.Modules.Configurations.Data;
+using App.Modules.Device.Data;
 using App.Modules.Disbursement.Data;
 using App.Modules.Friend.Data;
 using App.Modules.FriendStake.Data;
@@ -79,6 +81,17 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
   public DbSet<FriendInviteData> FriendInvites { get; set; }
   public DbSet<InboxNotificationData> InboxNotifications { get; set; }
   public DbSet<HabitFriendWatcherData> HabitFriendWatchers { get; set; }
+  // Friend quests: circles, their invites and links, challenges, members, confirmed dates, nudges
+  public DbSet<CircleData> Circles { get; set; }
+  public DbSet<CircleMemberData> CircleMembers { get; set; }
+  public DbSet<CircleInviteData> CircleInvites { get; set; }
+  public DbSet<CircleLinkData> CircleLinks { get; set; }
+  public DbSet<ChallengeData> Challenges { get; set; }
+  public DbSet<ChallengeParticipantData> ChallengeParticipants { get; set; }
+  public DbSet<ChallengeDayData> ChallengeDays { get; set; }
+  public DbSet<ChallengeNudgeData> ChallengeNudges { get; set; }
+  // Push: each phone's FCM token
+  public DbSet<DeviceTokenData> DeviceTokens { get; set; }
   // public DbSet<CompletionData> Completions { get; set; }
   // public DbSet<StatsData> Stats { get; set; }
 
@@ -232,6 +245,9 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
     // Inbox: newest-first per user; DedupeKey makes outbox retries post once.
     var inbox = modelBuilder.Entity<InboxNotificationData>();
     inbox.HasIndex(x => new { x.UserId, x.CreatedAtUtc });
+    inbox.HasIndex(x => new { x.UserId, x.UpdatedAtUtc });
+    // Pods on the previous release insert without it during a rollout.
+    inbox.Property(x => x.UpdatedAtUtc).HasDefaultValueSql("now()");
     inbox.HasIndex(x => new { x.UserId, x.DedupeKey }).IsUnique().HasFilter("\"DedupeKey\" IS NOT NULL");
     inbox.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
     inbox.HasOne(x => x.Actor).WithMany().HasForeignKey(x => x.ActorUserId).OnDelete(DeleteBehavior.Cascade);
@@ -243,6 +259,58 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
     watcher.HasIndex(x => x.FriendUserId);
     watcher.HasOne(x => x.Habit).WithMany().HasForeignKey(x => x.HabitId).OnDelete(DeleteBehavior.Cascade);
     watcher.HasOne(x => x.FriendUser).WithMany().HasForeignKey(x => x.FriendUserId).OnDelete(DeleteBehavior.Cascade);
+
+    // Friend quests. A deleted account leaves its circles and challenges (cascades on its rows);
+    // a circle whose owner is deleted goes with them (ownership transfer happens before deletion).
+    var circle = modelBuilder.Entity<CircleData>();
+    circle.HasOne(x => x.Owner).WithMany().HasForeignKey(x => x.OwnerUserId).OnDelete(DeleteBehavior.Cascade);
+    circle.HasMany(x => x.Members).WithOne(m => m.Circle).HasForeignKey(m => m.CircleId).OnDelete(DeleteBehavior.Cascade);
+
+    var circleMember = modelBuilder.Entity<CircleMemberData>();
+    circleMember.HasIndex(x => new { x.CircleId, x.UserId }).IsUnique();
+    circleMember.HasIndex(x => x.UserId);
+    circleMember.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+
+    var circleInvite = modelBuilder.Entity<CircleInviteData>();
+    circleInvite.HasIndex(x => new { x.CircleId, x.InviteeUserId }).IsUnique().HasFilter("\"Status\" = 0");
+    circleInvite.HasIndex(x => x.InviteeUserId);
+    circleInvite.HasOne(x => x.Circle).WithMany().HasForeignKey(x => x.CircleId).OnDelete(DeleteBehavior.Cascade);
+    circleInvite.HasOne(x => x.Inviter).WithMany().HasForeignKey(x => x.InviterUserId).OnDelete(DeleteBehavior.Cascade);
+    circleInvite.HasOne(x => x.Invitee).WithMany().HasForeignKey(x => x.InviteeUserId).OnDelete(DeleteBehavior.Cascade);
+
+    var circleLink = modelBuilder.Entity<CircleLinkData>();
+    circleLink.HasIndex(x => x.CircleId);
+    circleLink.HasOne(x => x.Circle).WithMany().HasForeignKey(x => x.CircleId).OnDelete(DeleteBehavior.Cascade);
+
+    var challenge = modelBuilder.Entity<ChallengeData>();
+    challenge.HasIndex(x => x.CircleId);
+    challenge.HasIndex(x => x.Status);
+    challenge.HasOne(x => x.Circle).WithMany().HasForeignKey(x => x.CircleId).OnDelete(DeleteBehavior.Cascade);
+    challenge.HasOne(x => x.Host).WithMany().HasForeignKey(x => x.HostUserId).OnDelete(DeleteBehavior.Cascade);
+    challenge.HasMany(x => x.Participants).WithOne(p => p.Challenge).HasForeignKey(p => p.ChallengeId)
+      .OnDelete(DeleteBehavior.Cascade);
+
+    var participant = modelBuilder.Entity<ChallengeParticipantData>();
+    participant.HasIndex(x => new { x.ChallengeId, x.UserId }).IsUnique();
+    participant.HasIndex(x => x.UserId);
+    participant.HasIndex(x => x.HabitId);
+    participant.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+
+    var challengeDay = modelBuilder.Entity<ChallengeDayData>();
+    challengeDay.HasIndex(x => new { x.ChallengeId, x.Date }).IsUnique();
+    challengeDay.HasOne(x => x.Challenge).WithMany().HasForeignKey(x => x.ChallengeId).OnDelete(DeleteBehavior.Cascade);
+
+    var nudge = modelBuilder.Entity<ChallengeNudgeData>();
+    nudge.HasIndex(x => new { x.ChallengeId, x.TargetUserId, x.Date }).IsUnique();
+    nudge.HasOne(x => x.Challenge).WithMany().HasForeignKey(x => x.ChallengeId).OnDelete(DeleteBehavior.Cascade);
+    nudge.HasOne(x => x.Target).WithMany().HasForeignKey(x => x.TargetUserId).OnDelete(DeleteBehavior.Cascade);
+    nudge.HasOne(x => x.Sender).WithMany().HasForeignKey(x => x.SenderUserId).OnDelete(DeleteBehavior.Cascade);
+
+    habit.HasIndex(h => h.ChallengeId);
+
+    var device = modelBuilder.Entity<DeviceTokenData>();
+    device.HasIndex(x => x.UserId);
+    device.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
 
     // Charity configuration
     var charity = modelBuilder.Entity<CharityData>();

@@ -19,7 +19,10 @@ public static class HabitMapper
             h.Record.Enabled,
             h.Record.RoutineId,
             h.Record.SortOrder,
-            h.Record.Paused
+            h.Record.Paused,
+            h.Record.ChallengeId,
+            h.Record.StartsOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            h.Record.EndsOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
         );
 
     public static HabitVersionRes ToRes(this HabitVersionPrincipal hv) =>

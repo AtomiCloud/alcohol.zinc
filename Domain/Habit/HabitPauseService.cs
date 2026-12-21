@@ -120,6 +120,7 @@ public class HabitPauseService(
   {
     var habit = (HabitPrincipal?)await habits.GetHabit(habitId);
     if (habit == null || habit.UserId != userId) return (HabitPrincipal?)null;
+    if (habit.Record.ChallengeId != null) return new Challenge.ChallengeException(Challenge.ChallengeError.HabitLocked);
     if (!habit.Record.Paused) await this.PauseAll(userId, [habitId], nowUtc ?? DateTime.UtcNow);
     return await habits.GetHabit(habitId);
   }
@@ -140,14 +141,15 @@ public class HabitPauseService(
     return paused;
   }
 
-  // The user's live (not deleted, not paused) habits, oldest first, with their current versions.
+  // The user's live (not deleted, not paused) personal habits, oldest first, with their current
+  // versions. Challenge habits use challenge slots: a plan drop never pauses them.
   private async Task<(List<HabitVersionPrincipal> Versions, List<HabitPrincipal> Live)> Live(string userId)
   {
     var versions = (List<HabitVersionPrincipal>)await habits.SearchHabits(
       new HabitSearch { UserId = userId, Limit = MaxHabits, Skip = 0 });
     var principals = (List<HabitPrincipal>)await habits.GetHabits(versions.Select(v => v.HabitId).ToList());
     var live = principals
-      .Where(h => !h.Record.Paused)
+      .Where(h => !h.Record.Paused && h.Record.ChallengeId == null)
       .OrderBy(h => h.Record.CreatedAt).ThenBy(h => h.Record.SortOrder).ThenBy(h => h.Id)
       .ToList();
     var liveIds = live.Select(h => h.Id).ToHashSet();

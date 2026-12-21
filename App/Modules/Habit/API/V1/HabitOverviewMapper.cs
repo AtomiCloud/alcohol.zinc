@@ -36,7 +36,10 @@ public static class HabitOverviewMapper
       i.HabitTime,
       i.CanUndo,
       i.SuspendedProof,
-      i.Paused
+      i.Paused,
+      i.ChallengeId?.ToString(),
+      i.StartsOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+      i.EndsOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
     );
   }
 

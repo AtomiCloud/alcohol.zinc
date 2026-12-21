@@ -29,6 +29,11 @@ namespace App.Modules.Habit.Data
         // Pausing ends the streak: completions on or before this local date don't count toward it.
         public DateOnly? StreakResetOn { get; set; }
 
+        // Challenge habit (see HabitRecord): null for personal habits.
+        public Guid? ChallengeId { get; set; }
+        public DateOnly? StartsOn { get; set; }
+        public DateOnly? EndsOn { get; set; }
+
         // Soft delete
         public DateTime? DeletedAt { get; set; }
 

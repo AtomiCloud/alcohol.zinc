@@ -45,10 +45,14 @@ public record SchedulableHabit(
   string Timezone,
   string? ProofKey = null,
   TimeOnly? SortTime = null,
-  int SortOrder = 0)
+  int SortOrder = 0,
+  DateOnly? StartsOn = null,
+  DateOnly? EndsOn = null)
 {
+  // A challenge habit is scheduled only from StartsOn to EndsOn.
   public bool IsScheduledOn(DateOnly date) =>
-    DaysOfWeek.Any(d => string.Equals(d, date.DayOfWeek.ToString(), StringComparison.OrdinalIgnoreCase));
+    (StartsOn == null || date >= StartsOn) && (EndsOn == null || date <= EndsOn)
+    && DaysOfWeek.Any(d => string.Equals(d, date.DayOfWeek.ToString(), StringComparison.OrdinalIgnoreCase));
 }
 
 public enum EvidenceVerdict
