@@ -1,3 +1,10 @@
+## [1.60.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.60.0...v1.60.1) (2026-12-21)
+
+
+### 🐛 Bug Fixes 🐛
+
+* show challenge fields on habit versions and say who cancelled ([#138](https://github.com/AtomiCloud/alcohol.zinc/issues/138)) ([862d93f](https://github.com/AtomiCloud/alcohol.zinc/commit/862d93fc1ab1e193cab89a718fb3c3156b003a64))
+
 ## [1.60.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.59.0...v1.60.0) (2026-12-21)
 
 
