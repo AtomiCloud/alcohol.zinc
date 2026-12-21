@@ -152,6 +152,7 @@ public class Server(
 
 
     services.AddDomainServices();
+    services.AddRateLimitService();
     if (strava.CurrentValue.Enabled)
       services.AddScoped<Domain.Proof.IProofPlugin, Domain.Strava.StravaProofPlugin>();
 
@@ -163,6 +164,7 @@ public class Server(
     services.AddHostedService<App.Modules.Strava.StravaWebhookHostedService>();
     services.AddHostedService<App.Modules.Apple.AppleRevocationHostedService>();
     services.AddHostedService<App.Modules.Protection.FreezeWeeklyHostedService>();
+    services.AddHostedService<App.Modules.Challenge.ChallengeHostedService>();
 
     // Data seeding for development (lapras only)
     services.AddHostedService<DataSeederHostedService>();
@@ -253,6 +255,7 @@ public class Server(
     });
 
     if (auth.CurrentValue.Enabled) webapp.UseAuthService();
+    webapp.UseRateLimiter();
     webapp.MapControllers();
     webapp.Run();
   }

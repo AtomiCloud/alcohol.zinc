@@ -60,6 +60,7 @@ public class TierInsufficient : IDomainProblem
       EntitlementKeys.VacationWindowsYearly => ("vacation window", " per year"),
       EntitlementKeys.VacationMaxDays => ("day", " per vacation"),
       EntitlementKeys.FreezeBase => ("streak freeze", string.Empty),
+      EntitlementKeys.ChallengesMax => ("challenge", " at once"),
       _ => ((string?)null, string.Empty),
     };
 

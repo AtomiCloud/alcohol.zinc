@@ -37,5 +37,8 @@ public class InboxNotificationData
   public virtual FriendRequestData? FriendRequest { get; set; }
 
   public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+
+  // Last rewrite by an upsert (CreatedAtUtc until then); the inbox orders by it.
+  public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
   public DateTime? ReadAtUtc { get; set; }
 }

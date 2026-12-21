@@ -37,6 +37,7 @@ public class SubscriptionPlanProvider(IOptionsMonitor<SubscriptionOption> option
       Caps = new Dictionary<string, int>
       {
         [EntitlementKeys.HabitsMax] = t.HabitsMax,
+        [EntitlementKeys.ChallengesMax] = t.ChallengesMax,
         [EntitlementKeys.SkipsMonthly] = t.SkipsMonthly,
         [EntitlementKeys.VacationWindowsYearly] = t.VacationWindowsYearly,
         [EntitlementKeys.VacationMaxDays] = t.VacationMaxDays,

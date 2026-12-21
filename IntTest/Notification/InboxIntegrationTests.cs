@@ -62,6 +62,7 @@ public class InboxIntegrationTests : IAsyncLifetime
   {
     var data = Note(title).ToData(userId);
     data.CreatedAtUtc = createdAtUtc;
+    data.UpdatedAtUtc = createdAtUtc;
     data.ReadAtUtc = readAtUtc;
     _db.InboxNotifications.Add(data);
     await _db.SaveChangesAsync();
@@ -117,6 +118,39 @@ public class InboxIntegrationTests : IAsyncLifetime
     var after = (await inbox.Search(new InboxSearch { UserId = recipient })).Get();
     after.Should().HaveCount(4).And.OnlyContain(x => x.Record.Kind == InboxKinds.FriendRequestResolved);
     after.Should().OnlyContain(x => x.FriendRequest == new InboxFriendRequest(null, "unavailable", null));
+  }
+
+  // One item per key: an update rewrites it, moves it to the top and makes it unread again; an
+  // undo rewrites it quietly.
+  [SkippableFact]
+  public async Task Upsert_RewritesOneItem_BumpMarksUnreadAndMovesUp_UndoStaysQuiet()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var userId = await SeedUser();
+    var actor = await SeedUser();
+    var inbox = Service();
+    const string key = "challenge_day:c1:2027-03-19";
+
+    var day = (await inbox.Upsert(userId, Note("Mia finished", actor, key), bump: true)).Get();
+    await System.Threading.Tasks.Task.Delay(5);
+    await SeedAt(userId, "newer", DateTime.UtcNow);
+    (await inbox.MarkRead(userId, day.Id)).Get().Should().NotBeNull();
+    var newerFirst = await Titles(userId);
+
+    var quiet = (await inbox.Upsert(userId, Note("Mia finished (undone)", actor, key), bump: false)).Get();
+    (quiet.Id, quiet.ReadAtUtc != null, quiet.UpdatedAtUtc).Should().Be((day.Id, true, day.UpdatedAtUtc));
+    (await Titles(userId)).Should().Equal(newerFirst.Select(t => t == "Mia finished" ? "Mia finished (undone)" : t));
+
+    await System.Threading.Tasks.Task.Delay(5);
+    var bumped = (await inbox.Upsert(userId, Note("3 friends finished", actor, key) with { Kind = InboxKinds.ChallengeDay },
+      bump: true)).Get();
+    (bumped.Id, bumped.ReadAtUtc, bumped.Record.Kind).Should().Be((day.Id, null, InboxKinds.ChallengeDay));
+    newerFirst.Should().Equal("newer", "Mia finished");
+    (await Titles(userId)).Should().Equal("3 friends finished", "newer");
+    (await inbox.UnreadCount(userId)).Get().Should().Be(2);
+
+    (await inbox.Upsert(userId, Note("no key", actor), bump: true)).FailureOrDefault()
+      .Should().BeOfType<InvalidRequestException>();
   }
 
   [SkippableFact]

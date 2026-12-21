@@ -24,7 +24,8 @@ public static class SubscriptionMapper
         freezePolicy == null ? t.Value.FreezeBase : t.Value.FreezeStarter,
         t.Value.VacationMaxDays,
         freezePolicy,
-        t.Value.Features))
+        t.Value.Features,
+        t.Value.ChallengesMax))
       .ToList();
   }
 

@@ -20,7 +20,10 @@ public static class HabitMapper
             h.Record.RoutineId,
             h.Record.SortOrder,
             h.Record.Paused,
-            h.Record.PictureKey
+            h.Record.PictureKey,
+            h.Record.ChallengeId,
+            h.Record.StartsOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            h.Record.EndsOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
         );
 
     // pictureKey: the habit's own (HabitRecord.PictureKey); versions don't carry it.

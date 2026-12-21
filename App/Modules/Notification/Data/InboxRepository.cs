@@ -13,6 +13,7 @@ public class InboxRepository(MainDbContext db, ILogger<InboxRepository> logger) 
     var data = record.ToData(userId);
     // Postgres keeps microseconds: truncate so what Create returns equals what Search later reads.
     data.CreatedAtUtc = new DateTime(data.CreatedAtUtc.Ticks - data.CreatedAtUtc.Ticks % 10, DateTimeKind.Utc);
+    data.UpdatedAtUtc = data.CreatedAtUtc;
     try
     {
       db.InboxNotifications.Add(data);
@@ -50,6 +51,35 @@ public class InboxRepository(MainDbContext db, ILogger<InboxRepository> logger) 
     }
   }
 
+  public async Task<Result<InboxNotificationPrincipal>> Upsert(string userId, InboxNotificationRecord record, bool bump,
+    DateTime atUtc)
+  {
+    try
+    {
+      var at = new DateTime(atUtc.Ticks - atUtc.Ticks % 10, DateTimeKind.Utc);
+      // One statement, so two teammates finishing at once both land on the same row.
+      var rows = await db.InboxNotifications.FromSql($@"
+        INSERT INTO ""InboxNotifications""
+          (""Id"", ""UserId"", ""Kind"", ""Title"", ""Body"", ""ActorUserId"", ""Data"", ""DedupeKey"",
+           ""CreatedAtUtc"", ""UpdatedAtUtc"")
+        VALUES (gen_random_uuid(), {userId}, {record.Kind}, {record.Title}, {record.Body}, {record.ActorUserId},
+                {record.Data}, {record.DedupeKey}, {at}, {at})
+        ON CONFLICT (""UserId"", ""DedupeKey"") WHERE ""DedupeKey"" IS NOT NULL DO UPDATE SET
+          ""Kind"" = EXCLUDED.""Kind"", ""Title"" = EXCLUDED.""Title"", ""Body"" = EXCLUDED.""Body"",
+          ""ActorUserId"" = EXCLUDED.""ActorUserId"", ""Data"" = EXCLUDED.""Data"",
+          ""UpdatedAtUtc"" = CASE WHEN {bump} THEN EXCLUDED.""UpdatedAtUtc"" ELSE ""InboxNotifications"".""UpdatedAtUtc"" END,
+          ""ReadAtUtc"" = CASE WHEN {bump} THEN NULL ELSE ""InboxNotifications"".""ReadAtUtc"" END
+        RETURNING *").AsNoTracking().ToListAsync();
+      return rows.Single().ToPrincipal();
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "Upsert inbox notification failed for UserId={UserId} DedupeKey={DedupeKey}", userId,
+        record.DedupeKey);
+      throw;
+    }
+  }
+
   public async Task<Result<List<InboxNotificationPrincipal>>> Search(InboxSearch search)
   {
     try
@@ -58,7 +88,7 @@ public class InboxRepository(MainDbContext db, ILogger<InboxRepository> logger) 
       if (search.UnreadOnly) query = query.Where(x => x.ReadAtUtc == null);
       // Id breaks ties so pages never overlap or skip rows created at the same instant.
       var data = await query
-        .OrderByDescending(x => x.CreatedAtUtc)
+        .OrderByDescending(x => x.UpdatedAtUtc)
         .ThenByDescending(x => x.Id)
         .Skip(search.Skip)
         .Take(search.Limit)

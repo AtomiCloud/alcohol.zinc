@@ -171,7 +171,7 @@ public class HabitOverviewService(
                   hv.HabitId,
                   hv.Record.Task,
                   hv.Record.NotificationTime?.ToString("HH:mm", null),
-                  userTz,
+                  habitPrincipal.Record.ChallengeId != null ? hv.Record.Timezone : userTz,
                   hv.Record.DaysOfWeek,
                   hv.Record.Stake.Amount,
                   hv.Record.Stake.Currency.Code,
@@ -191,7 +191,10 @@ public class HabitOverviewService(
                   suspendedProof,
                   habitPrincipal.Record.Paused,
                   StreakCalculator.TodayFor(userTz, habitPrincipal.Record.CreatedAt),
-                  habitPrincipal.Record.PictureKey
+                  habitPrincipal.Record.PictureKey,
+                  habitPrincipal.Record.ChallengeId,
+                  habitPrincipal.Record.StartsOn,
+                  habitPrincipal.Record.EndsOn
                 ), Errors.MapNone);
           }
         })

@@ -38,7 +38,11 @@ public record HabitOverviewItem
   // place on earlier days.
   DateOnly FirstDay,
   // The habit's picture key (habit-level); null when none was chosen.
-  string? PictureKey
+  string? PictureKey,
+  // A challenge habit: its challenge and dates (Timezone is then its locked timezone). Null otherwise.
+  Guid? ChallengeId = null,
+  DateOnly? StartsOn = null,
+  DateOnly? EndsOn = null
 );
 
 public record HabitOverviewSearch(string UserId, int Limit, int Skip);

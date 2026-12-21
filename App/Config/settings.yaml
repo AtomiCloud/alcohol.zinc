@@ -279,6 +279,7 @@ Apple:
 # Subscription tier catalog + renewal worker. Single source of truth for tiers,
 # caps and prices. MUST match the public pricing page (alcohol.argon
 # src/lib/billing/pricing.ts + components/landing/Pricing.tsx):
+# Challenges (ChallengesMax) are separate from habits: free 2, pro 10, ultimate 50 at once.
 #   free: 2 habits, 3 skips/mo, no vacation mode, no freezes (not even streak bonuses)
 #   pro $4.99: 10 habits, 5 skips/mo, 2 vacations/yr of up to 14 days each, freeze base 14
 #   ultimate $7.99: unlimited habits, 10 skips/mo, 5 vacations/yr of up to 30 days each, freeze base 30
@@ -296,6 +297,7 @@ Subscription:
       PriceCents: 0
       Currency: USD
       HabitsMax: 2
+      ChallengesMax: 2
       SkipsMonthly: 3
       VacationWindowsYearly: 0
       VacationMaxDays: 0
@@ -306,6 +308,7 @@ Subscription:
       PriceCents: 499
       Currency: USD
       HabitsMax: 10
+      ChallengesMax: 10
       SkipsMonthly: 5
       VacationWindowsYearly: 2
       VacationMaxDays: 14
@@ -316,6 +319,7 @@ Subscription:
       PriceCents: 799
       Currency: USD
       HabitsMax: 2147483647
+      ChallengesMax: 50
       SkipsMonthly: 10
       VacationWindowsYearly: 5
       VacationMaxDays: 30

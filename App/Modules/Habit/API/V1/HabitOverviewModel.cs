@@ -32,7 +32,10 @@ public record HabitOverviewHabitRes(
   string? SuspendedProof,         // stored proof the plan doesn't run ("strava" on Free), kept for an upgrade; else null
   bool Paused,                    // no checks and not counted toward the plan's habit limit; resume to bring it back
   string FirstDay,                // "dd-MM-yyyy": the local date the habit was created; it isn't on earlier days
-  string? PictureKey              // the habit's picture key; null when none was chosen (the app shows its default)
+  string? PictureKey,             // the habit's picture key; null when none was chosen (the app shows its default)
+  string? ChallengeId = null,     // challenge habit: its challenge; null for personal habits
+  string? StartsOn = null,        // yyyy-MM-dd: a challenge habit's first date
+  string? EndsOn = null           // yyyy-MM-dd: a challenge habit's last date
 );
 
 public record StakeRes(decimal Amount, string Currency);

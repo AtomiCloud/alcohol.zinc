@@ -20,6 +20,17 @@ public class InboxService(IInboxRepository repo) : IInboxService
     return repo.Create(userId, record);
   }
 
+  public Task<Result<InboxNotificationPrincipal>> Upsert(string userId, InboxNotificationRecord record, bool bump)
+  {
+    var errors = new Dictionary<string, string[]>();
+    CheckText(errors, "title", record.Title, TitleMaxLength);
+    CheckText(errors, "body", record.Body, BodyMaxLength);
+    if (string.IsNullOrWhiteSpace(record.DedupeKey)) errors["dedupeKey"] = ["dedupeKey must not be empty"];
+    if (errors.Count > 0)
+      return Task.FromResult<Result<InboxNotificationPrincipal>>(new InvalidRequestException(errors));
+    return repo.Upsert(userId, record, bump, DateTime.UtcNow);
+  }
+
   public Task<Result<List<InboxNotificationPrincipal>>> Search(InboxSearch search)
   {
     var errors = new Dictionary<string, string[]>();

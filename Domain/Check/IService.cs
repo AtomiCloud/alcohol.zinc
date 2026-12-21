@@ -48,6 +48,13 @@ public interface ICheckService
   Task<Result<List<SettledCheck>>> MoveToTimezone(string userId, DateTime? nowUtc = null);
 }
 
+// Told after a user's check changed through Report, Skip or Undo (not the scheduler), so features
+// like challenges can update teammates at once. Best effort: a failure never fails the check.
+public interface ICheckObserver
+{
+  Task OnCheckChanged(string userId, Guid habitId, DateOnly localDate, CheckStatus status, DateTime nowUtc);
+}
+
 // What a stake tells the registry and the dispatcher about itself. Key names its deliveries
 // (penalty, friends); Feature is the plan feature that runs it (stake.money); null means every plan.
 public record StakeManifest

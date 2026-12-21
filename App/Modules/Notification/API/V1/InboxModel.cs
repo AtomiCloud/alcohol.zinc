@@ -19,7 +19,8 @@ public record InboxNotificationRes(
   string? Data,
   DateTime CreatedAtUtc,
   DateTime? ReadAtUtc,
-  InboxFriendRequestRes? FriendRequest
+  InboxFriendRequestRes? FriendRequest,
+  DateTime? UpdatedAt = null // last change; the list is ordered by it, newest first
 );
 
 // Unlinked legacy or untrusted actor/recipient links use null ID and unavailable, never pair inference.

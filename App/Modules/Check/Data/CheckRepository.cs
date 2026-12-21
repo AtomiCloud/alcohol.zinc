@@ -40,21 +40,27 @@ public class CheckRepository(MainDbContext db, ILogger<CheckRepository> logger) 
                     ProofKey = b == null ? null : b.PluginKey,
                     hv.HabitTime,
                     hv.NotificationTime,
-                    h.SortOrder
+                    h.SortOrder,
+                    h.ChallengeId,
+                    h.StartsOn,
+                    h.EndsOn
                   };
       if (userId != null) query = query.Where(x => x.UserId == userId);
       if (habitIds != null) query = query.Where(x => habitIds.Contains(x.Id));
 
       var rows = await query.AsNoTracking().ToListAsync();
-      // The user's timezone (Configuration) wins; fall back to the habit's when it's unknown.
+      // The user's timezone (Configuration) wins; fall back to the habit's when it's unknown. A
+      // challenge habit keeps its own timezone, locked for the challenge, even when the user travels.
       return rows.Select(x => new SchedulableHabit(
           x.Id, x.UserId, x.VersionId, x.DaysOfWeek,
-          x.UserTimezone != null && TimeZoneInfo.TryFindSystemTimeZoneById(x.UserTimezone, out _)
+          x.ChallengeId == null && x.UserTimezone != null && TimeZoneInfo.TryFindSystemTimeZoneById(x.UserTimezone, out _)
             ? x.UserTimezone
             : x.HabitTimezone,
           x.ProofKey,
           x.HabitTime ?? x.NotificationTime,
-          x.SortOrder))
+          x.SortOrder,
+          x.StartsOn,
+          x.EndsOn))
         .ToList();
     }
     catch (Exception e)
