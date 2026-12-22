@@ -7,11 +7,13 @@ using App.Modules.HabitExecution.Data;
 using App.Modules.HabitVersion.Data;
 using App.Modules.Proof.Data;
 using App.Modules.Protection;
+using App.Modules.Subscription;
 using App.Modules.Subscription.Data;
 using App.Modules.Users.Data;
 using App.Modules.Vacation;
 using App.Modules.Vacation.Data;
 using App.StartUp.Database;
+using App.StartUp.Options;
 using App.StartUp.Registry;
 using CSharp_Result;
 using Domain.Allowance;
@@ -27,7 +29,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace IntTest.Subscription;
 
-// Habits over the plan's limit are paused when the plan drops (shipped limits: free 2, pro 10).
+// Habits over the plan's limit are paused when the plan drops. The shipped plans, with Free held at
+// 2 habits so the scenarios stay small whatever the shipped Free limit is.
 // Real services and repositories over Postgres (PENALTY_TEST_DB).
 [Collection(DbIntegrationCollection.Name)]
 public class HabitPauseTests : IAsyncLifetime
@@ -204,19 +207,33 @@ public class HabitPauseTests : IAsyncLifetime
 
   // ---- harness ----
 
+  private static readonly ISubscriptionPlanProvider Plans = new SubscriptionPlanProvider(
+    new StaticOptionsMonitor<SubscriptionOption>(new SubscriptionOption
+    {
+      RenewalEnabled = Checks.ShippedOptions.RenewalEnabled,
+      GracePeriodDays = Checks.ShippedOptions.GracePeriodDays,
+      Tiers = Checks.ShippedOptions.Tiers.ToDictionary(t => t.Key, t =>
+      {
+        var tier = System.Text.Json.JsonSerializer.Deserialize<SubscriptionTierOption>(
+          System.Text.Json.JsonSerializer.Serialize(t.Value))!;
+        if (t.Key == "free") tier.HabitsMax = 2;
+        return tier;
+      }),
+    }));
+
   private SubscriptionRepository Subs() => new(_db, NullLogger<SubscriptionRepository>.Instance);
 
-  private EntitlementService Entitlement() => new(new SubscriptionService(Subs(), Checks.Plans),
-    new HabitRepository(_db, NullLogger<HabitRepository>.Instance), new FreezePolicy(), Checks.Plans);
+  private EntitlementService Entitlement() => new(new SubscriptionService(Subs(), Plans),
+    new HabitRepository(_db, NullLogger<HabitRepository>.Instance), new FreezePolicy(), Plans);
 
   private HabitPauseService Pause() => new(
-    new HabitRepository(_db, NullLogger<HabitRepository>.Instance), Subs(), Checks.Plans, Entitlement(),
+    new HabitRepository(_db, NullLogger<HabitRepository>.Instance), Subs(), Plans, Entitlement(),
     Checks.Setup(_db), new ProofBindingRepository(_db, NullLogger<ProofBindingRepository>.Instance),
     new StreakService(new StreakRepository(_db, NullLogger<StreakRepository>.Instance)), new UtcToday(),
     Checks.Service(_db), NullLogger<HabitPauseService>.Instance);
 
-  private SubscriptionManagementService Management() => new(Subs(), Checks.Plans, null!, new NoopEmailNotifier(),
-    Checks.FreezeCap(_db, new SubscriptionService(Subs(), Checks.Plans)),
+  private SubscriptionManagementService Management() => new(Subs(), Plans, null!, new NoopEmailNotifier(),
+    Checks.FreezeCap(_db, new SubscriptionService(Subs(), Plans)),
     new VacationService(new VacationRepository(_db, NullLogger<VacationRepository>.Instance), new UtcToday(),
       Entitlement()),
     Pause(), new SubscriptionEventRepository(_db, NullLogger<SubscriptionEventRepository>.Instance),

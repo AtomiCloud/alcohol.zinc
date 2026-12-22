@@ -47,11 +47,11 @@ public class PlansEndpointTests
     }
   };
 
-  // Product decision (2026-11-13): free = 2 habits, 3 skips a month, no vacation
+  // Product decision (2026-12-22): free = 5 habits, 3 skips a month, no vacation
   // mode, no freezes. Reads the shipped App/Config/settings.yaml, so a config
   // edit that changes what free users get fails here.
   [Fact]
-  public void ShippedConfig_FreeTier_IsTwoHabitsThreeSkipsNoVacationNoFreezes()
+  public void ShippedConfig_FreeTier_IsFiveHabitsThreeSkipsNoVacationNoFreezes()
   {
     var dir = new DirectoryInfo(AppContext.BaseDirectory);
     while (dir != null && !File.Exists(Path.Combine(dir.FullName, "App", "Config", "settings.yaml")))
@@ -67,7 +67,7 @@ public class PlansEndpointTests
 
     var free = shipped.ToPlansRes().Single(p => p.Key == "free");
     free.PriceCents.Should().Be(0);
-    free.HabitsMax.Should().Be(2);
+    free.HabitsMax.Should().Be(5);
     free.SkipsMonthly.Should().Be(3);
     free.VacationWindowsYearly.Should().Be(0);
     free.FreezeBase.Should().Be(0);
