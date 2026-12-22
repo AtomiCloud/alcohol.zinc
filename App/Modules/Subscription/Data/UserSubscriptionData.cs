@@ -11,6 +11,28 @@ public class UserSubscriptionData
   [MaxLength(32)]
   public required string Tier { get; set; }
 
+  // SubscriptionSource as int: 0 Web (every row before store billing), 1 Apple, 2 Google.
+  public int Source { get; set; }
+
+  [MaxLength(256)]
+  public string? StoreTransactionId { get; set; }
+
+  [MaxLength(64)]
+  public string? StoreProductId { get; set; }
+
+  public DateTime? StoreEventAt { get; set; }
+
+  public DateTime? GraceEndsAt { get; set; }
+
+  public bool BillingRetry { get; set; }
+
+  public DateTime? PauseAt { get; set; }
+
+  public DateTime? ResumeAt { get; set; }
+
+  [MaxLength(32)]
+  public string? EndReason { get; set; }
+
   public required int Status { get; set; } // SubscriptionStatus as int
 
   public required DateTime PeriodStart { get; set; } // UTC

@@ -62,6 +62,8 @@ public static class Checks
     public Result<SubscriptionPlan> GetPlan(string t) => Plans.GetPlan(t)
       .Then(p => t == tier ? p with { Features = p.Features.Where(f => f != feature).ToHashSet() } : p,
         Errors.MapNone);
+
+    public string? TierForStoreProduct(string productId) => Plans.TierForStoreProduct(productId);
   }
 
   // A paid plan for the user, active from 2000 to 2100 so any test clock falls inside it.

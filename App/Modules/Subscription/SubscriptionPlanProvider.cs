@@ -48,4 +48,14 @@ public class SubscriptionPlanProvider(IOptionsMonitor<SubscriptionOption> option
       Features = t.Features.ToHashSet()
     };
   }
+
+  // Google may report the product with its base plan (pro_monthly:monthly).
+  public string? TierForStoreProduct(string productId)
+  {
+    var bare = productId.Split(':')[0];
+    return options.CurrentValue.Tiers
+      .Where(t => t.Value.StoreProductId == bare)
+      .Select(t => t.Key)
+      .FirstOrDefault();
+  }
 }

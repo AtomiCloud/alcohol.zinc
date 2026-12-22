@@ -46,4 +46,11 @@ public class SubscriptionTierOption
   // The proofs and stakes this plan runs, by feature key (proof.strava, stake.money, ...). A habit
   // keeps a setup the plan lacks, but it is suspended until the user is on a plan that has it.
   public List<string> Features { get; set; } = [];
+
+  // The Apple and Google product that sells this tier (RevenueCat entitlement = tier key). Null for
+  // Free. Store prices are set in the store consoles to match PriceCents.
+  public string? StoreProductId { get; set; }
+
+  // Google Play base plan of StoreProductId.
+  public string? StoreBasePlanId { get; set; }
 }

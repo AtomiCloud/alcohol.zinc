@@ -42,7 +42,8 @@ public class SubscriptionResponseTests
       }
     };
     var repo = new FakeSubscriptionRepository(row);
-    var controller = new SubscriptionController(repo, null!, null!, null!, new(), new(), new(), new(), null!, null!, new(), null!, FakePlanProvider.Default(), null!)
+    var controller = new SubscriptionController(repo, null!, null!, null!, new(), new(), new(), new(), null!, null!, new(), null!,
+      FakePlanProvider.Default(), null!, null!, new FakeCheckoutRepository(), new FakeConflictRepository(), new(), new())
     {
       ControllerContext = new ControllerContext
       {
@@ -76,8 +77,9 @@ public class SubscriptionResponseTests
     }
 
     var json = JsonSerializer.SerializeToElement(response, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-    json.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
-      "userId", "tier", "status", "periodStart", "periodEnd", "cancelAtPeriodEnd", "nextTier");
+    // Older builds read these; store billing only adds fields.
+    string[] legacy = ["userId", "tier", "status", "periodStart", "periodEnd", "cancelAtPeriodEnd", "nextTier"];
+    json.EnumerateObject().Select(p => p.Name).Should().Contain(legacy);
     json.GetProperty("cancelAtPeriodEnd").GetBoolean().Should().Be(response.CancelAtPeriodEnd);
     repo.Row("u1").Should().Be(row);
   }

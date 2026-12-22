@@ -11,20 +11,6 @@ namespace UnitTest.Handoff;
 // Hand-rolled fakes implementing the real contracts (no Moq, matching the
 // UnitTest/Subscription style) for the web-handoff service tests.
 
-public sealed class FakeSubscriptionService(string tier) : ISubscriptionService
-{
-  public List<string> Calls { get; } = [];
-
-  public Task<Result<string>> GetUserTier(string userId)
-  {
-    Calls.Add($"GetUserTier({userId})");
-    return Task.FromResult<Result<string>>(tier);
-  }
-
-  public Task<Result<int>> GetLimitForTier(string tier1, string key) =>
-    Task.FromResult<Result<int>>(int.MaxValue);
-}
-
 public sealed class FakeUserService(DomainUser? user) : IUserService
 {
   public List<string> Calls { get; } = [];

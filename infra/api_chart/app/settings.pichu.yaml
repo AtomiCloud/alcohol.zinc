@@ -72,6 +72,10 @@ Auth:
     Resource: https://default.logto.app/api
     Scope: all
 
+# Store billing on pichu only. Secrets from the environment (see settings.yaml).
+RevenueCat:
+  Enabled: true
+
 # Renewals charge on pichu only (Airwallex demo). Base settings keep it off for pikachu and raichu.
 Subscription:
   RenewalEnabled: true

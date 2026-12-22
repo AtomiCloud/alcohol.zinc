@@ -245,6 +245,21 @@ public static class DomainServices
     s.AddScoped<ISubscriptionPlanProvider, SubscriptionPlanProvider>()
       .AutoTrace<ISubscriptionPlanProvider>();
 
+    s.AddScoped<SubscriptionEffects>();
+
+    // STORE BILLING (Apple and Google through RevenueCat)
+    s.AddScoped<IStoreBillingService, StoreBillingService>()
+      .AutoTrace<IStoreBillingService>();
+    s.AddScoped<IStoreCustomerApi, RevenueCatApi>()
+      .AutoTrace<IStoreCustomerApi>();
+    s.AddScoped<IStoreBillingPolicy, StoreBillingPolicy>();
+    s.AddScoped<ISubscriptionCheckoutRepository, SubscriptionCheckoutRepository>()
+      .AutoTrace<ISubscriptionCheckoutRepository>();
+    s.AddScoped<ISubscriptionConflictRepository, SubscriptionConflictRepository>()
+      .AutoTrace<ISubscriptionConflictRepository>();
+    s.AddScoped<IStoreEventRepository, StoreEventRepository>()
+      .AutoTrace<IStoreEventRepository>();
+
 
     // WEB HANDOFF (neon app -> web billing portal magic link)
     s.AddScoped<Auth.IWebHandoffService, Auth.WebHandoffService>()

@@ -233,10 +233,12 @@ public class HabitPauseTests : IAsyncLifetime
     Checks.Service(_db), NullLogger<HabitPauseService>.Instance);
 
   private SubscriptionManagementService Management() => new(Subs(), Plans, null!, new NoopEmailNotifier(),
-    Checks.FreezeCap(_db, new SubscriptionService(Subs(), Plans)),
-    new VacationService(new VacationRepository(_db, NullLogger<VacationRepository>.Instance), new UtcToday(),
-      Entitlement()),
-    Pause(), new SubscriptionEventRepository(_db, NullLogger<SubscriptionEventRepository>.Instance),
+    new SubscriptionEffects(Checks.FreezeCap(_db, new SubscriptionService(Subs(), Plans)),
+      new VacationService(new VacationRepository(_db, NullLogger<VacationRepository>.Instance), new UtcToday(),
+        Entitlement()),
+      Pause(), new SubscriptionEventRepository(_db, NullLogger<SubscriptionEventRepository>.Instance),
+      NullLogger<SubscriptionEffects>.Instance),
+    new SubscriptionCheckoutRepository(_db, NullLogger<SubscriptionCheckoutRepository>.Instance),
     NullLogger<SubscriptionManagementService>.Instance);
 
   private async Task<HabitStreakStatus> Streak(Guid habitId) =>

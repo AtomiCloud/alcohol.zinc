@@ -25,7 +25,9 @@ public static class SubscriptionMapper
         t.Value.VacationMaxDays,
         freezePolicy,
         t.Value.Features,
-        t.Value.ChallengesMax))
+        t.Value.ChallengesMax,
+        t.Value.StoreProductId,
+        t.Value.StoreBasePlanId))
       .ToList();
   }
 
@@ -55,6 +57,69 @@ public static class SubscriptionMapper
       false,
       null
     );
+  }
+
+  private static readonly TimeSpan ExpiredPendingShown = TimeSpan.FromDays(7);
+
+  private static string? Iso(DateTime? d) => d?.ToString("O");
+
+  // The full view for the app: the plan in effect plus what happened to the row (retrying, paused,
+  // ended and why), a store payment zinc waits for, and the support flag.
+  public static SubscriptionRes ToRes(string userId, UserSubscriptionPrincipal? row, ISubscriptionPlanProvider plans,
+    SubscriptionCheckoutPrincipal? open, bool supportRequired, DateTime now)
+  {
+    var effective = EffectiveSubscription.Resolve(row, plans, now);
+    var res = (effective?.ToRes() ?? ToFreeRes(userId)) with { SupportRequired = supportRequired, CheckedAt = now };
+
+    if (open is { Record.Status: CheckoutStatus.Pending } && now < open.Record.Until + ExpiredPendingShown)
+      res = res with
+      {
+        Pending = new PendingPurchaseRes(open.Id, open.Record.Tier, open.Record.Source.ToString().ToLowerInvariant(),
+          open.Record.Until, open.Record.Until <= now)
+      };
+
+    if (row == null || row.Record.Status == SubscriptionStatus.PendingActivation) return res;
+
+    var rec = row.Record;
+    var store = rec.Source != SubscriptionSource.Web;
+    var holder = EffectiveSubscription.Holder(row, plans, now);
+    var state = effective != null ? (rec.Status == SubscriptionStatus.Grace ? "grace" : "active")
+      : holder != null && rec.ResumeAt > now ? "paused"
+      : holder != null ? "retrying"
+      : "ended";
+
+    DateTime? graceEnds = null;
+    if (state == "grace")
+      graceEnds = store
+        ? rec.GraceEndsAt
+        : rec.PeriodEnd.AddDays(plans.GetPlan(rec.NextTier ?? rec.Tier) is var p && p.IsSuccess()
+          ? p.Get().GracePeriodDays
+          : 0);
+
+    var autoRenew = effective != null && !rec.CancelAtPeriodEnd;
+    var accessEnds = state == "grace" ? graceEnds
+      : state == "active" && rec.PauseAt != null ? rec.PauseAt
+      : state == "active" && !autoRenew ? rec.PeriodEnd
+      : null;
+    var endReason = state != "ended" ? null
+      : store ? rec.EndReason
+      : rec.CancelAtPeriodEnd ? SubscriptionEndReasons.Expired : SubscriptionEndReasons.Billing;
+
+    return res with
+    {
+      Source = rec.Source.ToString().ToLowerInvariant(),
+      State = state,
+      HasAccess = effective != null,
+      AutoRenew = autoRenew,
+      PlanTier = rec.Tier,
+      RenewsAt = state == "active" && autoRenew ? Iso(rec.PeriodEnd) : null,
+      AccessEndsAt = Iso(accessEnds),
+      GraceEndsAt = Iso(graceEnds),
+      PauseAt = Iso(rec.PauseAt),
+      ResumeAt = Iso(rec.ResumeAt),
+      EndReason = endReason,
+      EndedAt = state == "ended" ? Iso(rec.PeriodEnd) : null
+    };
   }
 
   public static SubscriptionRes ToRes(this UserSubscriptionPrincipal p)

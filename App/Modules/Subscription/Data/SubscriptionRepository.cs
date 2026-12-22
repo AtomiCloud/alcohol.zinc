@@ -55,6 +55,15 @@ public class SubscriptionRepository(MainDbContext db, ILogger<SubscriptionReposi
         }
       }
 
+      existing.Source = (int)record.Source;
+      existing.StoreTransactionId = record.StoreTransactionId;
+      existing.StoreProductId = record.StoreProductId;
+      existing.StoreEventAt = record.StoreEventAt;
+      existing.GraceEndsAt = record.GraceEndsAt;
+      existing.BillingRetry = record.BillingRetry;
+      existing.PauseAt = record.PauseAt;
+      existing.ResumeAt = record.ResumeAt;
+      existing.EndReason = record.EndReason;
       existing.Tier = record.Tier;
       existing.Status = (int)record.Status;
       existing.PeriodStart = record.PeriodStart;
@@ -278,6 +287,7 @@ public class SubscriptionRepository(MainDbContext db, ILogger<SubscriptionReposi
       // live lease exists. Deliberately does NOT touch UpdatedAt.
       var rows = await db.UserSubscriptions
         .Where(x => x.Id == id
+                    && x.Source == (int)SubscriptionSource.Web // a row a store sync took over is never charged
                     && x.PeriodEnd == expectedPeriodEnd
                     && (x.RenewingUntil == null || x.RenewingUntil < nowUtc))
         .ExecuteUpdateAsync(s => s.SetProperty(x => x.RenewingUntil, until));
@@ -316,7 +326,9 @@ public class SubscriptionRepository(MainDbContext db, ILogger<SubscriptionReposi
     {
       var data = await db.UserSubscriptions
         .AsNoTracking()
-        .Where(x => (x.Status == (int)SubscriptionStatus.Active || x.Status == (int)SubscriptionStatus.Grace)
+        // Only zinc's own web billing renews: store rows follow RevenueCat.
+        .Where(x => x.Source == (int)SubscriptionSource.Web
+                    && (x.Status == (int)SubscriptionStatus.Active || x.Status == (int)SubscriptionStatus.Grace)
                     && x.PeriodEnd <= nowUtc)
         .OrderBy(x => x.PeriodEnd)
         .Take(batchSize)

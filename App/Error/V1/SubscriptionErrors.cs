@@ -121,3 +121,38 @@ public class NoActiveSubscription : IDomainProblem
   [Description("The user without an active subscription")]
   public string UserId { get; } = string.Empty;
 }
+
+[Description(
+  "This error means another source already bills the user, or has a payment in flight: Apple, Google Play or the web. Only one paid source is allowed at a time.")]
+public class BillingSourceConflict : IDomainProblem
+{
+  public BillingSourceConflict() { }
+
+  public BillingSourceConflict(string holder, string requested)
+  {
+    this.Holder = holder;
+    this.Requested = requested;
+  }
+
+  [JsonIgnore, JsonSchemaIgnore] public string Id { get; } = "billing_source_conflict";
+  [JsonIgnore, JsonSchemaIgnore] public string Title { get; } = "Billing Source Conflict";
+  [JsonIgnore, JsonSchemaIgnore] public string Version { get; } = "v1";
+
+  [JsonIgnore, JsonSchemaIgnore]
+  public string Detail { get; } = "The plan is already paid through another source. Manage it there.";
+
+  [Description("web, apple or google: the source that bills the user now")]
+  public string Holder { get; } = string.Empty;
+
+  [Description("web, apple or google: the source that was asked to start a payment")]
+  public string Requested { get; } = string.Empty;
+}
+
+[Description("This error means store billing (RevenueCat) is not set up on this server. Try again later.")]
+public class StoreBillingUnavailable : IDomainProblem
+{
+  [JsonIgnore, JsonSchemaIgnore] public string Id { get; } = "store_billing_unavailable";
+  [JsonIgnore, JsonSchemaIgnore] public string Title { get; } = "Store Billing Unavailable";
+  [JsonIgnore, JsonSchemaIgnore] public string Version { get; } = "v1";
+  [JsonIgnore, JsonSchemaIgnore] public string Detail { get; } = "Store purchases can't be checked right now.";
+}

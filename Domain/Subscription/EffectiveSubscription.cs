@@ -14,6 +14,12 @@ public static class EffectiveSubscription
     if (rec.Tier == SubscriptionService.FreeTier || !plans.GetPlan(rec.Tier).IsSuccess())
       return null;
 
+    // A store plan lasts as long as the store says: its period, or its own billing grace.
+    if (rec.Source != SubscriptionSource.Web)
+      return nowUtc <= (rec.Status == SubscriptionStatus.Grace ? rec.GraceEndsAt ?? rec.PeriodEnd : rec.PeriodEnd)
+        ? sub
+        : null;
+
     if (nowUtc > rec.PeriodEnd)
     {
       if (rec.CancelAtPeriodEnd) return null;
@@ -25,5 +31,19 @@ public static class EffectiveSubscription
     }
 
     return sub;
+  }
+
+  // The source that bills the user now, even without access: a paid plan, a store still retrying a
+  // payment, or a paused Google plan. Another source must not start a second payment.
+  public static SubscriptionSource? Holder(UserSubscriptionPrincipal? sub, ISubscriptionPlanProvider plans,
+    DateTime nowUtc)
+  {
+    if (sub == null) return null;
+    if (Resolve(sub, plans, nowUtc) != null) return sub.Record.Source;
+    var rec = sub.Record;
+    if (rec.Source == SubscriptionSource.Web) return null;
+    return rec.BillingRetry && nowUtc < rec.PeriodEnd + StoreState.MaxRetry || rec.ResumeAt > nowUtc
+      ? rec.Source
+      : null;
   }
 }

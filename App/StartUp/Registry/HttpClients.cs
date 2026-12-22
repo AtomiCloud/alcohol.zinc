@@ -11,4 +11,6 @@ public static class HttpClients
   public const string Strava = "STRAVA";
 
   public const string Apple = "APPLE";
+
+  public const string RevenueCat = "REVENUECAT";
 }

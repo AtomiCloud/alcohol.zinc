@@ -2,8 +2,6 @@ using CSharp_Result;
 using Domain.Exceptions;
 using Domain.Notification;
 using Domain.Payment;
-using Domain.Protection;
-using Domain.Vacation;
 using Microsoft.Extensions.Logging;
 using NodaMoney;
 
@@ -14,10 +12,8 @@ public class SubscriptionManagementService(
   ISubscriptionPlanProvider plans,
   IPaymentService payment,
   IEmailNotifier notifier,
-  IFreezeCapService freezeCap,
-  IVacationService vacations,
-  Habit.IHabitPauseService habitPause,
-  ISubscriptionEventRepository events,
+  SubscriptionEffects effects,
+  ISubscriptionCheckoutRepository checkouts,
   ILogger<SubscriptionManagementService> logger
 ) : ISubscriptionManagementService
 {
@@ -41,6 +37,11 @@ public class SubscriptionManagementService(
     if (existing?.Record.RenewingUntil is { } lease && lease > now)
       return new SubscriptionBusyException(userId);
 
+    // One paid source at a time: a store plan, or a store purchase in flight, blocks web billing.
+    var blocked = await this.StoreBlocks(userId, existing, now);
+    if (!blocked.IsSuccess()) return blocked.FailureOrDefault()!;
+    if (blocked.Get() is { } holder) return new SubscriptionSourceConflictException(holder, SubscriptionSource.Web);
+
     var effective = EffectiveSubscription.Resolve(existing, plans, now);
 
     // Unpaid grace retains entitlements, not a paid remainder to switch or undo.
@@ -56,7 +57,7 @@ public class SubscriptionManagementService(
           .ThenAwait(_ => repo.GetByUserId(userId))
           .Then(s => s!, Errors.MapNone);
         if (uncancelled.IsSuccess())
-          await this.Log(userId, SubscriptionEventTypes.ChangeUndone, now, tier, tier);
+          await effects.Log(userId, SubscriptionEventTypes.ChangeUndone, now, tier, tier);
         return uncancelled;
       }
 
@@ -153,8 +154,8 @@ public class SubscriptionManagementService(
       var flipped = await repo.Activate(rowId, tier, periodStart, periodEnd, now);
       if (!flipped.IsSuccess()) return flipped.FailureOrDefault()!;
       if (!flipped.Get()) return new SubscriptionBusyException(userId);
-      await this.Log(userId, SubscriptionEventTypes.Upgraded, now, existing!.Record.Tier, tier, chargeAmount);
-      await this.GrantFreezes(userId, newPurchase: false);
+      await effects.Log(userId, SubscriptionEventTypes.Upgraded, now, existing!.Record.Tier, tier, chargeAmount);
+      await effects.GrantFreezes(userId, newPurchase: false);
       return await repo.GetByUserId(userId).Then(s => s!, Errors.MapNone);
     }
 
@@ -203,9 +204,13 @@ public class SubscriptionManagementService(
 
     // Only after a successful activation: an upgrade adds the unclaimed starter freezes, a new
     // purchase also restarts weekly earning.
-    await this.Log(userId, isTierSwitch ? SubscriptionEventTypes.Upgraded : SubscriptionEventTypes.Subscribed, now,
+    await effects.Log(userId, isTierSwitch ? SubscriptionEventTypes.Upgraded : SubscriptionEventTypes.Subscribed, now,
       isTierSwitch ? existing!.Record.Tier : SubscriptionService.FreeTier, tier, chargeAmount, intent.Id, chargeKey);
-    await this.GrantFreezes(userId, newPurchase: !isTierSwitch);
+    await effects.GrantFreezes(userId, newPurchase: !isTierSwitch);
+
+    var completed = await checkouts.CompleteOpen(userId);
+    if (!completed.IsSuccess())
+      logger.LogWarning(completed.FailureOrDefault(), "Closing checkout attempts failed for {UserId}", userId);
 
     var result = await repo.GetByUserId(userId).Then(s => s!, Errors.MapNone);
     if (result.IsSuccess())
@@ -223,12 +228,16 @@ public class SubscriptionManagementService(
     if (existing == null)
       return new NoActiveSubscriptionException(userId);
 
+    // A store plan is cancelled in its store; zinc only mirrors it.
+    if (existing.Record.Source != SubscriptionSource.Web)
+      return new SubscriptionSourceConflictException(existing.Record.Source, SubscriptionSource.Web);
+
     var cancelled = await repo.SetCancelAtPeriodEnd(existing.Id, true)
       .ThenAwait(_ => repo.GetByUserId(userId))
       .Then(s => s!, Errors.MapNone);
     if (cancelled.IsSuccess())
     {
-      await this.Log(userId, SubscriptionEventTypes.CancelScheduled, now, existing.Record.Tier,
+      await effects.Log(userId, SubscriptionEventTypes.CancelScheduled, now, existing.Record.Tier,
         SubscriptionService.FreeTier);
       await notifier.NotifySubscriptionChanged(
         userId, existing.Record.Tier, SubscriptionService.FreeTier, existing.Record.PeriodEnd);
@@ -249,6 +258,9 @@ public class SubscriptionManagementService(
     if (existing?.Record.RenewingUntil is { } lease && lease > now)
       return new SubscriptionBusyException(userId);
 
+    if (EffectiveSubscription.Holder(existing, plans, now) is { } holder and not SubscriptionSource.Web)
+      return new SubscriptionSourceConflictException(holder, SubscriptionSource.Web);
+
     existing = EffectiveSubscription.Resolve(existing, plans, now);
 
     // Same active tier: the only meaning left is undoing a scheduled change.
@@ -267,7 +279,7 @@ public class SubscriptionManagementService(
         if (!uncancel.IsSuccess()) return uncancel.FailureOrDefault()!;
       }
 
-      await this.Log(userId, SubscriptionEventTypes.ChangeUndone, now, tier, tier);
+      await effects.Log(userId, SubscriptionEventTypes.ChangeUndone, now, tier, tier);
       return await repo.GetByUserId(userId).Then(s => s!, Errors.MapNone);
     }
 
@@ -293,10 +305,23 @@ public class SubscriptionManagementService(
     var scheduled = await repo.GetByUserId(userId).Then(s => s!, Errors.MapNone);
     if (scheduled.IsSuccess())
     {
-      await this.Log(userId, SubscriptionEventTypes.DowngradeScheduled, DateTime.UtcNow, existing.Record.Tier, tier);
+      await effects.Log(userId, SubscriptionEventTypes.DowngradeScheduled, DateTime.UtcNow, existing.Record.Tier, tier);
       await notifier.NotifySubscriptionChanged(userId, existing.Record.Tier, tier, existing.Record.PeriodEnd);
     }
     return scheduled;
+  }
+
+  // The store source that blocks a web payment: a store plan that still bills the user, or a store
+  // purchase reserved or pending.
+  private async Task<Result<SubscriptionSource?>> StoreBlocks(string userId, UserSubscriptionPrincipal? existing,
+    DateTime now)
+  {
+    if (EffectiveSubscription.Holder(existing, plans, now) is { } holder and not SubscriptionSource.Web)
+      return holder;
+    return await checkouts.GetOpen(userId)
+      .Then(open => open != null && open.Live(now) && open.Record.Source != SubscriptionSource.Web
+        ? open.Record.Source
+        : (SubscriptionSource?)null, Errors.MapNone);
   }
 
   public async Task<Result<int>> ProcessRenewals(DateTime nowUtc, int batchSize)
@@ -323,6 +348,7 @@ public class SubscriptionManagementService(
 
             var fresh = freshRes.Get();
             if (fresh is null
+                || fresh.Record.Source != SubscriptionSource.Web // became a store plan since the scan
                 || fresh.Record.Status is not (SubscriptionStatus.Active or SubscriptionStatus.Grace)
                 || fresh.Record.PeriodEnd > nowUtc)
               continue; // no longer due (renewed/cancelled/changed since the scan)
@@ -354,8 +380,8 @@ public class SubscriptionManagementService(
     {
       var cancelled = await repo.MarkCancelled(sub.Id);
       if (!cancelled.IsSuccess()) return cancelled.FailureOrDefault()!;
-      await this.Log(rec.UserId, SubscriptionEventTypes.Cancelled, nowUtc, rec.Tier, SubscriptionService.FreeTier);
-      await this.DropToFree(rec.UserId);
+      await effects.Log(rec.UserId, SubscriptionEventTypes.Cancelled, nowUtc, rec.Tier, SubscriptionService.FreeTier);
+      await effects.DropToFree(rec.UserId);
       return 1;
     }
 
@@ -371,8 +397,8 @@ public class SubscriptionManagementService(
     {
       var lapsed = await repo.MarkCancelled(sub.Id);
       if (!lapsed.IsSuccess()) return lapsed.FailureOrDefault()!;
-      await this.Log(rec.UserId, SubscriptionEventTypes.Lapsed, nowUtc, rec.Tier, SubscriptionService.FreeTier);
-      await this.DropToFree(rec.UserId);
+      await effects.Log(rec.UserId, SubscriptionEventTypes.Lapsed, nowUtc, rec.Tier, SubscriptionService.FreeTier);
+      await effects.DropToFree(rec.UserId);
       await notifier.NotifySubscriptionEnded(rec.UserId, rec.Tier, nowUtc);
       return 1;
     }
@@ -461,7 +487,7 @@ public class SubscriptionManagementService(
       {
         var graced = await repo.MarkGrace(sub.Id);
         if (!graced.IsSuccess()) return graced.FailureOrDefault()!;
-        await this.Log(rec.UserId, SubscriptionEventTypes.PaymentFailed, nowUtc, rec.Tier, targetTier, plan.Price,
+        await effects.Log(rec.UserId, SubscriptionEventTypes.PaymentFailed, nowUtc, rec.Tier, targetTier, plan.Price,
           chargeRes.IsSuccess() ? chargeRes.Get().Id : null, attemptKey);
         await notifier.NotifySubscriptionPaymentFailed(
           rec.UserId, rec.Tier, rec.PeriodEnd.AddDays(plan.GracePeriodDays));
@@ -497,13 +523,13 @@ public class SubscriptionManagementService(
     var type = targetTier != sub.Record.Tier ? SubscriptionEventTypes.DowngradeApplied
       : sub.Record.Status == SubscriptionStatus.Grace ? SubscriptionEventTypes.GraceRecovered
       : SubscriptionEventTypes.Renewed;
-    await this.Log(sub.Record.UserId, type, nowUtc, sub.Record.Tier, targetTier, amount, intentId, chargeKey);
+    await effects.Log(sub.Record.UserId, type, nowUtc, sub.Record.Tier, targetTier, amount, intentId, chargeKey);
 
     // A scheduled downgrade was just applied: the freeze cap and the habit limit may have fallen.
     if (targetTier != sub.Record.Tier)
     {
-      await this.ReconcileFreezes(sub.Record.UserId);
-      await this.FitHabits(sub.Record.UserId);
+      await effects.ReconcileFreezes(sub.Record.UserId);
+      await effects.FitHabits(sub.Record.UserId);
     }
 
     // The rolled guard above is the idempotency point: reconcile and fresh-charge
@@ -512,85 +538,4 @@ public class SubscriptionManagementService(
       sub.Record.UserId, targetTier, sub.Record.PeriodEnd.AddMonths(1));
     return 1;
   }
-
-  // Appends to the user's subscription history. Best effort: the change it records stands either way.
-  private async Task Log(string userId, string type, DateTime atUtc, string? fromTier, string? toTier,
-    Money? amount = null, string? intentId = null, string? chargeKey = null)
-  {
-    try
-    {
-      var created = await events.Create(userId, new SubscriptionEventRecord
-      {
-        Type = type, FromTier = fromTier, ToTier = toTier, Amount = amount, IntentId = intentId,
-        ChargeKey = chargeKey, OccurredAtUtc = atUtc
-      });
-      if (!created.IsSuccess())
-        logger.LogError(created.FailureOrDefault(), "Recording subscription event {Type} failed for {UserId}", type,
-          userId);
-    }
-    catch (Exception e)
-    {
-      logger.LogError(e, "Recording subscription event {Type} threw for {UserId}", type, userId);
-    }
-  }
-
-  // After a tier drop, pause the habits beyond the new limit (the user's saved choice, then the
-  // oldest stay). Best effort: the plan change stands either way; the user can pause habits later.
-  private async Task FitHabits(string userId)
-  {
-    try
-    {
-      var fitted = await habitPause.FitToPlan(userId);
-      if (!fitted.IsSuccess())
-        logger.LogError(fitted.FailureOrDefault(), "Pausing habits over the limit failed for {UserId}", userId);
-    }
-    catch (Exception e)
-    {
-      logger.LogError(e, "Pausing habits over the limit threw for {UserId}", userId);
-    }
-  }
-
-  // The plan ended: free has no vacations, so the ones not started yet are cancelled. Best
-  // effort like the freeze reconcile: the cancellation stands either way, and it is safe to repeat.
-  private async Task DropToFree(string userId)
-  {
-    await this.ReconcileFreezes(userId);
-    await this.FitHabits(userId);
-    var cancelled = await vacations.CancelUnstarted(userId);
-    if (!cancelled.IsSuccess())
-      logger.LogWarning(cancelled.FailureOrDefault(),
-        "Cancelling unstarted vacations failed for {UserId} after the plan ended", userId);
-    else if (cancelled.Get() > 0)
-      logger.LogInformation("Cancelled {Count} unstarted vacation(s) for {UserId} after the plan ended",
-        cancelled.Get(), userId);
-  }
-
-  // Best effort: the purchase stands either way; balance reads, spends and the weekly worker
-  // reconcile the same grant idempotently.
-  private async Task GrantFreezes(string userId, bool newPurchase)
-  {
-    try
-    {
-      var granted = newPurchase ? await freezeCap.OnPaidPurchase(userId) : await freezeCap.Reconcile(userId);
-      if (!granted.IsSuccess())
-        logger.LogWarning(granted.FailureOrDefault(),
-          "Freeze grant failed for {UserId} after activation; read, spend and the worker retry it", userId);
-    }
-    catch (Exception e)
-    {
-      logger.LogError(e, "Freeze grant threw for {UserId} after activation; read, spend and the worker retry it",
-        userId);
-    }
-  }
-
-  // After a tier drop, cut banked freezes to the new cap. Best effort: the renewal stands
-  // either way, and spending or reading freezes reconciles again.
-  private async Task ReconcileFreezes(string userId)
-  {
-    var reconciled = await freezeCap.Reconcile(userId);
-    if (!reconciled.IsSuccess())
-      logger.LogWarning(reconciled.FailureOrDefault(),
-        "Freeze reconcile failed for {UserId} after a tier drop; spend and read reconcile later", userId);
-  }
-
 }

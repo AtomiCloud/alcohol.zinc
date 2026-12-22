@@ -229,6 +229,13 @@ public sealed class FakePlanProvider(Dictionary<string, SubscriptionPlan> plans)
 
   public Result<SubscriptionPlan> GetPlan(string tier)
     => plans.TryGetValue(tier, out var p) ? p : new InvalidSubscriptionTierException(tier);
+
+  // The shipped store products: <tier>_monthly.
+  public string? TierForStoreProduct(string productId)
+  {
+    var tier = productId.Split(':')[0].Replace("_monthly", "");
+    return tier != "free" && plans.ContainsKey(tier) ? tier : null;
+  }
 }
 
 
@@ -418,4 +425,89 @@ public sealed class FakeSubscriptionPaymentService : IPaymentService
 
   public Task<Result<Unit>> UpdatePaymentStatusAsync(Guid requestId, PaymentRecord record)
     => throw new NotImplementedException();
+}
+
+public sealed class FakeCheckoutRepository : ISubscriptionCheckoutRepository
+{
+  public List<SubscriptionCheckoutPrincipal> Rows { get; } = [];
+
+  public Task<Result<SubscriptionCheckoutPrincipal>> Create(string userId, SubscriptionCheckoutRecord record)
+  {
+    var p = new SubscriptionCheckoutPrincipal
+    {
+      Id = Guid.NewGuid(), UserId = userId, Record = record, CreatedAt = DateTime.UtcNow.AddTicks(this.Rows.Count)
+    };
+    this.Rows.Add(p);
+    return Task.FromResult<Result<SubscriptionCheckoutPrincipal>>(p);
+  }
+
+  public Task<Result<SubscriptionCheckoutPrincipal?>> Get(Guid id) =>
+    Task.FromResult<Result<SubscriptionCheckoutPrincipal?>>(this.Rows.FirstOrDefault(x => x.Id == id));
+
+  public Task<Result<SubscriptionCheckoutPrincipal>> Update(Guid id, SubscriptionCheckoutRecord record)
+  {
+    var i = this.Rows.FindIndex(x => x.Id == id);
+    this.Rows[i] = this.Rows[i] with { Record = record };
+    return Task.FromResult<Result<SubscriptionCheckoutPrincipal>>(this.Rows[i]);
+  }
+
+  public Task<Result<SubscriptionCheckoutPrincipal?>> GetOpen(string userId) =>
+    Task.FromResult<Result<SubscriptionCheckoutPrincipal?>>(this.Rows
+      .Where(x => x.UserId == userId && x.Record.Status is CheckoutStatus.Started or CheckoutStatus.Pending)
+      .OrderByDescending(x => x.CreatedAt).FirstOrDefault());
+
+  public Task<Result<Unit>> CompleteOpen(string userId)
+  {
+    for (var i = 0; i < this.Rows.Count; i++)
+      if (this.Rows[i].UserId == userId && this.Rows[i].Record.Status is CheckoutStatus.Started or CheckoutStatus.Pending)
+        this.Rows[i] = this.Rows[i] with { Record = this.Rows[i].Record with { Status = CheckoutStatus.Completed } };
+    return Task.FromResult<Result<Unit>>(new Unit());
+  }
+}
+
+public sealed class FakeConflictRepository : ISubscriptionConflictRepository
+{
+  public List<(string UserId, SubscriptionConflictRecord Record)> Rows { get; } = [];
+
+  public Task<Result<bool>> Create(string userId, SubscriptionConflictRecord record)
+  {
+    if (this.Rows.Any(r => r.Record.Source == record.Source && r.Record.TransactionId == record.TransactionId))
+      return Task.FromResult<Result<bool>>(false);
+    this.Rows.Add((userId, record));
+    return Task.FromResult<Result<bool>>(true);
+  }
+
+  public Task<Result<bool>> HasOpen(string userId) =>
+    Task.FromResult<Result<bool>>(this.Rows.Any(r => r.UserId == userId && !r.Record.Resolved));
+}
+
+// RevenueCat as a test sets it: one customer per user, changed between calls.
+public sealed class FakeStoreCustomerApi : IStoreCustomerApi
+{
+  public Dictionary<string, StoreCustomer> Customers { get; } = [];
+
+  public bool Enabled => true;
+
+  public Task<Result<StoreCustomer>> Get(string userId) =>
+    Task.FromResult<Result<StoreCustomer>>(this.Customers.GetValueOrDefault(userId) ?? Empty);
+
+  public static readonly StoreCustomer Empty = new()
+  {
+    Entitlements = new Dictionary<string, string>(), Subscriptions = new Dictionary<string, StoreSubscription>()
+  };
+
+  // One store subscription granting tier through <tier>_monthly.
+  public static StoreCustomer One(string tier, StoreSubscription sub) => new()
+  {
+    Entitlements = new Dictionary<string, string> { [tier] = sub.ProductId },
+    Subscriptions = new Dictionary<string, StoreSubscription> { [sub.ProductId] = sub }
+  };
+}
+
+public sealed class FakeStoreBillingPolicy : IStoreBillingPolicy
+{
+  public TimeSpan Reservation => TimeSpan.FromMinutes(30);
+
+  public TimeSpan PendingWait(SubscriptionSource source) =>
+    source == SubscriptionSource.Apple ? TimeSpan.FromHours(24) : TimeSpan.FromDays(7);
 }
