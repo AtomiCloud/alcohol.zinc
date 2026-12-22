@@ -1,3 +1,10 @@
+## [1.62.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.61.0...v1.62.0) (2026-12-22)
+
+
+### ✨ Features ✨
+
+* bill Pro and Ultimate through Apple and Google Play ([#140](https://github.com/AtomiCloud/alcohol.zinc/issues/140)) ([ca7989a](https://github.com/AtomiCloud/alcohol.zinc/commit/ca7989a64164264bee1433f3bc0f228b122265b3))
+
 ## [1.61.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.60.1...v1.61.0) (2026-12-22)
 
 
