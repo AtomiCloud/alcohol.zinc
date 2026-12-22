@@ -19,7 +19,9 @@ public class RevenueCatApi(
 {
   public bool Enabled => options.CurrentValue.Configured;
 
-  public async Task<Result<StoreCustomer>> Get(string userId)
+  public bool TestStore => options.CurrentValue.TestStore;
+
+  public async Task<Result<StoreCustomer>> Get(string userId, SubscriptionSource testStoreAs)
   {
     if (!this.Enabled) return new StoreUnavailableException();
     try
@@ -31,7 +33,7 @@ public class RevenueCatApi(
         throw new HttpRequestException($"RevenueCat subscriber returned {(int)response.StatusCode}", null,
           response.StatusCode);
       using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
-      return ParseCustomer(doc.RootElement);
+      return ParseCustomer(doc.RootElement, this.TestStore ? testStoreAs : null);
     }
     catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
     {
@@ -42,8 +44,8 @@ public class RevenueCatApi(
   }
 
   // The v1 Customer Info body. Only App Store and Play Store subscriptions count; promotional and web
-  // stores are not LazyTax billing.
-  public static StoreCustomer ParseCustomer(JsonElement root)
+  // stores are not LazyTax billing. Test Store ones count as testStoreAs when it is set.
+  public static StoreCustomer ParseCustomer(JsonElement root, SubscriptionSource? testStoreAs = null)
   {
     var subscriber = root.GetProperty("subscriber");
     var entitlements = new Dictionary<string, string>();
@@ -60,6 +62,7 @@ public class RevenueCatApi(
         {
           "app_store" => SubscriptionSource.Apple,
           "play_store" => SubscriptionSource.Google,
+          "test_store" => testStoreAs,
           _ => null
         };
         if (source == null || Date(s.Value, "purchase_date") is not { } purchased) continue;

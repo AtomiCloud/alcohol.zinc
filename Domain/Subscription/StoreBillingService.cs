@@ -44,13 +44,15 @@ public class StoreBillingService(
   {
     if (!api.Enabled) return new StoreUnavailableException();
 
-    var customerRes = await api.Get(userId);
-    if (!customerRes.IsSuccess()) return customerRes.FailureOrDefault()!;
     var existingRes = await repo.GetByUserId(userId);
     if (!existingRes.IsSuccess()) return existingRes.FailureOrDefault()!;
+    var existing = existingRes.Get();
+    var testStoreAs = await this.TestStoreSource(userId, existing);
+    if (!testStoreAs.IsSuccess()) return testStoreAs.FailureOrDefault()!;
+    var customerRes = await api.Get(userId, testStoreAs.Get());
+    if (!customerRes.IsSuccess()) return customerRes.FailureOrDefault()!;
 
     var now = DateTime.UtcNow;
-    var existing = existingRes.Get();
     var customer = customerRes.Get();
     var all = StoreState.All(customer, plans, now);
     // Our row may be behind the store: a store that no longer bills the user doesn't hold anything.
@@ -137,6 +139,20 @@ public class StoreBillingService(
     };
 
     return await this.Save(existing, record, now);
+  }
+
+  // A Test Store purchase keeps the store of the user's store row, or else of the checkout that
+  // bought it (the app's platform). Google when neither says.
+  private async Task<Result<SubscriptionSource>> TestStoreSource(string userId, UserSubscriptionPrincipal? existing)
+  {
+    if (!api.TestStore) return SubscriptionSource.Google;
+    if (existing?.Record.Source is SubscriptionSource.Apple or SubscriptionSource.Google)
+      return existing.Record.Source;
+    var open = await checkouts.GetOpen(userId);
+    if (!open.IsSuccess()) return open.FailureOrDefault()!;
+    return open.Get()?.Record.Source is SubscriptionSource.Apple or SubscriptionSource.Google
+      ? open.Get()!.Record.Source
+      : SubscriptionSource.Google;
   }
 
   private async Task<Result<Unit>> Flag(string userId, StoreSnapshot other, StoreEventHint? hint,

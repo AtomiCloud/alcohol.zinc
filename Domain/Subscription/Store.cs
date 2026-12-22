@@ -148,7 +148,11 @@ public interface IStoreCustomerApi
 {
   bool Enabled { get; }
 
-  Task<Result<StoreCustomer>> Get(string userId);
+  // Whether RevenueCat Test Store purchases count (test landscapes only).
+  bool TestStore { get; }
+
+  // testStoreAs: the store a Test Store purchase stands for. RevenueCat doesn't say which phone made it.
+  Task<Result<StoreCustomer>> Get(string userId, SubscriptionSource testStoreAs);
 }
 
 // Checkout attempts ---------------------------------------------------------

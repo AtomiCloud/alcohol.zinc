@@ -67,6 +67,19 @@ public class RevenueCatWebhookTests
     c.Subscriptions["ultimate_monthly"].TransactionId.Should().Be("2000000000000001");
   }
 
+  [Fact]
+  public void Customer_TestStore_CountsOnlyWhenAStoreIsGiven()
+  {
+    var root = JsonDocument.Parse("""
+      {"subscriber":{"entitlements":{},"subscriptions":{
+        "pro_monthly":{"store":"test_store","purchase_date":"2026-12-22T00:00:00Z","expires_date":"2027-01-22T00:00:00Z"}}}}
+      """).RootElement;
+
+    RevenueCatApi.ParseCustomer(root).Subscriptions.Should().BeEmpty();
+    RevenueCatApi.ParseCustomer(root, SubscriptionSource.Apple).Subscriptions["pro_monthly"].Source
+      .Should().Be(SubscriptionSource.Apple);
+  }
+
   // --- What the app is told ------------------------------------------------------------------------
 
   private static readonly DateTime Now = DateTime.UtcNow;
