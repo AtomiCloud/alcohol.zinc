@@ -69,6 +69,9 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
   // Subscription (paid tiers)
   public DbSet<UserSubscriptionData> UserSubscriptions { get; set; }
   public DbSet<SubscriptionEventData> SubscriptionEvents { get; set; }
+  public DbSet<SubscriptionCheckoutData> SubscriptionCheckouts { get; set; }
+  public DbSet<SubscriptionConflictData> SubscriptionConflicts { get; set; }
+  public DbSet<StoreEventData> StoreEvents { get; set; }
   // NFC tags (physical tag → habit mapping)
   public DbSet<NfcTagData> NfcTags { get; set; }
   // Visits: 1 row per user and local date, for the visit streak
@@ -476,5 +479,16 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
                      .WithMany()
                      .HasForeignKey(x => x.UserId)
                      .OnDelete(DeleteBehavior.Cascade);
+
+    // Store billing: purchase attempts and second-source overlaps, deleted with the account. A
+    // store transaction is flagged once.
+    var checkout = modelBuilder.Entity<SubscriptionCheckoutData>();
+    checkout.HasIndex(x => new { x.UserId, x.CreatedAt });
+    checkout.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+
+    var conflict = modelBuilder.Entity<SubscriptionConflictData>();
+    conflict.HasIndex(x => new { x.Source, x.TransactionId }).IsUnique();
+    conflict.HasIndex(x => x.UserId);
+    conflict.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
   }
 }

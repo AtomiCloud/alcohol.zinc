@@ -153,6 +153,9 @@ public static class OptionsExtensions
     // Register Sign in with Apple (token revoke on account deletion) Options
     services.RegisterOption<AppleOption>(AppleOption.Key);
 
+    // Register store billing (RevenueCat) Options
+    services.RegisterOption<RevenueCatOption>(RevenueCatOption.Key);
+
     // Register Habit Options
     services.RegisterOption<HabitOption>(HabitOption.Key);
 

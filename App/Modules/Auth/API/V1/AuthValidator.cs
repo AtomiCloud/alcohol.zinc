@@ -18,5 +18,10 @@ public class WebHandoffReqValidator : AbstractValidator<WebHandoffReq>
       .Matches(@"^[A-Za-z]{2}\z")
       .When(x => !string.IsNullOrEmpty(x.Storefront))
       .WithMessage("Storefront must be an ISO 3166-1 alpha-2 country code");
+
+    RuleFor(x => x.Tier)
+      .Matches(@"^[a-z]{1,32}\z")
+      .When(x => x.Tier != null)
+      .WithMessage("Tier must be a plan key such as pro");
   }
 }

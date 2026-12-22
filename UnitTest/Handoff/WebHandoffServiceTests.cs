@@ -1,7 +1,9 @@
 using App.Modules.Auth;
 using App.StartUp.Options;
 using Domain.Exceptions;
+using Domain.Subscription;
 using Microsoft.Extensions.Logging.Abstractions;
+using UnitTest.Subscription;
 
 namespace UnitTest.Handoff;
 
@@ -30,9 +32,22 @@ public class WebHandoffServiceTests
     string tier = "free",
     Domain.User.User? user = null,
     FakeAuthManagement? auth = null,
-    WebPortalOption? opt = null)
+    WebPortalOption? opt = null,
+    SubscriptionSource source = SubscriptionSource.Web)
     => new(
-      new FakeSubscriptionService(tier),
+      tier == "free"
+        ? new FakeSubscriptionRepository()
+        : new FakeSubscriptionRepository(new UserSubscriptionPrincipal
+        {
+          Id = Guid.NewGuid(), CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
+          Record = new UserSubscriptionRecord
+          {
+            UserId = Sub, Tier = tier, Status = SubscriptionStatus.Active, Source = source,
+            PeriodStart = DateTime.UtcNow.AddDays(-1), PeriodEnd = DateTime.UtcNow.AddDays(29),
+            CancelAtPeriodEnd = false
+          }
+        }),
+      FakePlanProvider.Default(),
       new FakeUserService(user),
       auth ?? new FakeAuthManagement("tok"),
       new FakeOptionsMonitor(opt ?? Opt()),
@@ -83,13 +98,51 @@ public class WebHandoffServiceTests
   }
 
   [Fact]
-  public async Task CreateHandoff_PaidUserInRestrictedStorefront_StillAllowed()
+  public async Task CreateHandoff_WebPlanInAllowedStorefront_ManagesWithoutPlanPreselect()
   {
-    var svc = Svc(tier: "pro", user: Users.Make(Sub, "a@b.co"));
+    var auth = new FakeAuthManagement("tok");
+    var svc = Svc(tier: "pro", user: Users.Make(Sub, "a@b.co"), auth: auth);
 
-    var result = await svc.CreateHandoff(Sub, "ios", "SG");
+    var result = await svc.CreateHandoff(Sub, "ios", "US", "ultimate");
 
-    result.IsSuccess().Should().BeTrue();
+    ((WebHandoff)result).Url.Should().EndWith("&redirect=%2Fbilling");
+  }
+
+  [Fact]
+  public async Task CreateHandoff_FreeUserWithPlan_LandsOnThatPlansCheckout()
+  {
+    var svc = Svc(user: Users.Make(Sub, "a@b.co"));
+
+    var result = await svc.CreateHandoff(Sub, "ios", "US", "ultimate");
+
+    ((WebHandoff)result).Url.Should().EndWith("&redirect=%2Fbilling%2Fcheckout%3Ftier%3Dultimate");
+  }
+
+  // Screen 4.4: outside the allowed storefronts a web plan may only stop renewing in the app.
+  [Theory]
+  [InlineData("ios", "SG")]
+  [InlineData("ios", "DE")]
+  [InlineData("android", "US")]
+  [InlineData("ios", null)]
+  public async Task CreateHandoff_WebPlanOutsideAllowedStorefront_IsRefused(string platform, string? storefront)
+  {
+    var auth = new FakeAuthManagement("tok");
+    var svc = Svc(tier: "pro", user: Users.Make(Sub, "a@b.co"), auth: auth);
+
+    var result = await svc.CreateHandoff(Sub, platform, storefront);
+
+    result.FailureOrDefault().Should().BeOfType<HandoffNotAvailableException>();
+    auth.CreateOneTimeTokenCalls.Should().BeEmpty();
+  }
+
+  [Fact]
+  public async Task CreateHandoff_StorePlan_IsRefusedEvenInTheUS()
+  {
+    var svc = Svc(tier: "pro", user: Users.Make(Sub, "a@b.co"), source: SubscriptionSource.Apple);
+
+    var result = await svc.CreateHandoff(Sub, "ios", "US");
+
+    result.FailureOrDefault().Should().BeOfType<HandoffNotAvailableException>();
   }
 
   [Fact]
@@ -129,22 +182,26 @@ public class WebHandoffServiceTests
   }
 
   [Fact]
-  public async Task ResolveCta_ReturnsVariantAndTier()
+  public async Task ResolveCta_WebPlanOutsideUS_CanOnlyCancelInApp()
   {
     var svc = Svc(tier: "pro");
 
-    var result = await svc.ResolveCta(Sub, "ios", "SG");
+    var cta = (SubscriptionCta)await svc.ResolveCta(Sub, "ios", "SG", storeBilling: true);
 
-    ((SubscriptionCta)result).Should().Be(new SubscriptionCta(CtaVariants.Manage, "pro"));
+    cta.Variant.Should().Be(CtaVariants.Manage);
+    cta.Tier.Should().Be("pro");
+    cta.Source.Should().Be(SubscriptionSource.Web);
+    cta.AllowedActions.Should().Equal(CtaActions.CancelInApp, CtaActions.Restore);
   }
 
   [Fact]
-  public async Task ResolveCta_FreeRestricted_IsNeutral()
+  public async Task ResolveCta_FreeUnknownStorefront_BuysInTheStore()
   {
     var svc = Svc(tier: "free");
 
-    var result = await svc.ResolveCta(Sub, "ios", "SG");
+    var cta = (SubscriptionCta)await svc.ResolveCta(Sub, "ios", null, storeBilling: true);
 
-    ((SubscriptionCta)result).Should().Be(new SubscriptionCta(CtaVariants.Neutral, "free"));
+    cta.Should().BeEquivalentTo(new SubscriptionCta(CtaVariants.Store, "free", null,
+      [CtaActions.CheckoutStore, CtaActions.Restore]));
   }
 }

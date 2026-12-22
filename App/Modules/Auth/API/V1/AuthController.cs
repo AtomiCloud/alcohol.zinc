@@ -32,7 +32,7 @@ public class AuthController(
     var sub = this.Sub();
     var result = await this.GuardAsync(sub)
       .ThenAwait(_ => webHandoffValidator.ValidateAsyncResult(req, "Invalid WebHandoffReq"))
-      .ThenAwait(r => webHandoffService.CreateHandoff(sub!, r.Platform, r.Storefront))
+      .ThenAwait(r => webHandoffService.CreateHandoff(sub!, r.Platform, r.Storefront, r.Tier))
       .Then(h => new WebHandoffRes(h.Url, h.ExpiresInSeconds), Errors.MapNone);
 
     return this.ReturnResult(result);

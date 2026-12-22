@@ -132,5 +132,7 @@ public class ProofPluginTests
       GracePeriodDays = 7,
       Features = (tier == "free" ? Array.Empty<string>() : ["proof.run"]).ToHashSet()
     };
+
+    public string? TierForStoreProduct(string productId) => null;
   }
 }

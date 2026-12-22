@@ -142,7 +142,7 @@ WebPortal:
     ios:
       SubscribeAllowed: [US]
     android:
-      SubscribeAllowed: [US]
+      SubscribeAllowed: []
 Database:
   Main:
     Host: zinc-maindb

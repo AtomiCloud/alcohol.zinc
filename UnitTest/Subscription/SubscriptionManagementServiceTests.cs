@@ -14,13 +14,14 @@ public class SubscriptionManagementServiceTests
     FakeSubscriptionPaymentService payment,
     FakePlanProvider? plans = null,
     IEmailNotifier? notifier = null,
-    RecordingSubscriptionEventRepository? events = null)
+    RecordingSubscriptionEventRepository? events = null,
+    FakeCheckoutRepository? checkouts = null)
     => new(repo, plans ?? FakePlanProvider.Default(), payment,
       notifier ?? new RecordingEmailNotifier(),
-      new RecordingFreezeCapService(repo),
-      new RecordingVacationService(repo),
-      new RecordingHabitPauseService(repo),
-      events ?? new RecordingSubscriptionEventRepository(),
+      new SubscriptionEffects(new RecordingFreezeCapService(repo), new RecordingVacationService(repo),
+        new RecordingHabitPauseService(repo), events ?? new RecordingSubscriptionEventRepository(),
+        NullLogger<SubscriptionEffects>.Instance),
+      checkouts ?? new FakeCheckoutRepository(),
       NullLogger<SubscriptionManagementService>.Instance);
 
   private static UserSubscriptionPrincipal Row(

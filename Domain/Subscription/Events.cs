@@ -17,6 +17,9 @@ public static class SubscriptionEventTypes
   public const string GraceRecovered = "grace_recovered";         // a grace retry was paid: the period rolled
   public const string Cancelled = "cancelled";                    // a scheduled cancel landed: now on Free
   public const string Lapsed = "lapsed";                          // grace ran out unpaid: now on Free
+  public const string Refunded = "refunded";                      // the store refunded the plan: now on Free
+  public const string Revoked = "revoked";                        // the store ended access without a refund
+  public const string Paused = "paused";                          // a Google Play pause started: Free until it resumes
 }
 
 public record SubscriptionEventRecord

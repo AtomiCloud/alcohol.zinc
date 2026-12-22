@@ -14,9 +14,47 @@ public enum SubscriptionStatus
   Cancelled
 }
 
+// Who collects the money. Web is zinc's own Airwallex billing; Apple and Google bill through their
+// stores, and zinc only mirrors what RevenueCat reports for them.
+public enum SubscriptionSource
+{
+  Web,
+  Apple,
+  Google
+}
+
 public record UserSubscriptionRecord
 {
   public required string UserId { get; init; }
+
+  // Only Web rows are charged, retried, graced and lapsed by zinc. Apple and Google rows change
+  // only from RevenueCat (webhooks or its REST API).
+  public SubscriptionSource Source { get; init; } = SubscriptionSource.Web;
+
+  // Store rows: the store's original transaction id, the same across renewals and plan changes.
+  public string? StoreTransactionId { get; init; }
+
+  // Store rows: the store product the user pays for (pro_monthly, ultimate_monthly).
+  public string? StoreProductId { get; init; }
+
+  // Store rows: the time of the newest RevenueCat event applied, so an older event that arrives
+  // late can't undo a newer one.
+  public DateTime? StoreEventAt { get; init; }
+
+  // Store rows: the store's billing grace end. The plan stays usable until then.
+  public DateTime? GraceEndsAt { get; init; }
+
+  // Store rows: the store is still retrying a failed payment without access (Google account hold,
+  // Apple billing retry).
+  public bool BillingRetry { get; init; }
+
+  // Store rows: a Google Play pause. PauseAt is when access stops, ResumeAt when Play renews.
+  public DateTime? PauseAt { get; init; }
+  public DateTime? ResumeAt { get; init; }
+
+  // Store rows: why a plan ended (SubscriptionEndReasons), kept so the app can explain it.
+  public string? EndReason { get; init; }
+
   public required string Tier { get; init; }
   public required SubscriptionStatus Status { get; init; }
   public required DateTime PeriodStart { get; init; } // UTC

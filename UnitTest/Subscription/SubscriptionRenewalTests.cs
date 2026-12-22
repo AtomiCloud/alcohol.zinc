@@ -23,10 +23,10 @@ public class SubscriptionRenewalTests
     RecordingSubscriptionEventRepository? events = null)
     => new(repo, FakePlanProvider.Default(), payment,
       notifier ?? new RecordingEmailNotifier(),
-      freezeCap ?? new RecordingFreezeCapService(repo),
-      vacations ?? new RecordingVacationService(repo),
-      habits ?? new RecordingHabitPauseService(repo),
-      events ?? new RecordingSubscriptionEventRepository(),
+      new SubscriptionEffects(freezeCap ?? new RecordingFreezeCapService(repo),
+        vacations ?? new RecordingVacationService(repo), habits ?? new RecordingHabitPauseService(repo),
+        events ?? new RecordingSubscriptionEventRepository(), NullLogger<SubscriptionEffects>.Instance),
+      new FakeCheckoutRepository(),
       NullLogger<SubscriptionManagementService>.Instance);
 
   private static UserSubscriptionPrincipal DueRow(
