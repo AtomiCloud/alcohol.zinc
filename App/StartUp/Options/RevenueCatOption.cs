@@ -27,6 +27,10 @@ public class RevenueCatOption
   // Google Play resolves a pending payment itself; this only stops a lost one blocking forever.
   [Range(1, 2160)] public int GooglePendingHours { get; set; } = 168;
 
+  // Count RevenueCat Test Store purchases as store plans. Test landscapes only: the Test Store charges
+  // nobody.
+  public bool TestStore { get; set; } = false;
+
   public bool Configured => Enabled && !string.IsNullOrWhiteSpace(SecretApiKey);
 
   public bool WebhookConfigured => Enabled && !string.IsNullOrWhiteSpace(WebhookAuthorization);

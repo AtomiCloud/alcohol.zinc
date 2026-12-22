@@ -70,6 +70,20 @@ public class StoreBillingTests
   // --- What RevenueCat's state means -------------------------------------------------------------
 
   [Fact]
+  public async Task TestStorePurchase_TakesTheStoreOfItsCheckout()
+  {
+    var rig = new Rig();
+    rig.Api.TestStore = true;
+    await rig.Svc.StartCheckout(U, "pro", SubscriptionSource.Apple);
+    rig.Store("pro", Sub(source: SubscriptionSource.Google));
+
+    await rig.Svc.Sync(U);
+
+    rig.Row.Source.Should().Be(SubscriptionSource.Apple);
+    rig.Row.Tier.Should().Be("pro");
+  }
+
+  [Fact]
   public void State_GooglePlanReportedWithItsBasePlan_StillFindsTheTier()
   {
     var customer = new StoreCustomer

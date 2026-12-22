@@ -488,8 +488,16 @@ public sealed class FakeStoreCustomerApi : IStoreCustomerApi
 
   public bool Enabled => true;
 
-  public Task<Result<StoreCustomer>> Get(string userId) =>
-    Task.FromResult<Result<StoreCustomer>>(this.Customers.GetValueOrDefault(userId) ?? Empty);
+  // On, every subscription is a Test Store purchase: it takes the store zinc asks for.
+  public bool TestStore { get; set; }
+
+  public Task<Result<StoreCustomer>> Get(string userId, SubscriptionSource testStoreAs)
+  {
+    var c = this.Customers.GetValueOrDefault(userId) ?? Empty;
+    if (this.TestStore)
+      c = c with { Subscriptions = c.Subscriptions.ToDictionary(kv => kv.Key, kv => kv.Value with { Source = testStoreAs }) };
+    return Task.FromResult<Result<StoreCustomer>>(c);
+  }
 
   public static readonly StoreCustomer Empty = new()
   {
