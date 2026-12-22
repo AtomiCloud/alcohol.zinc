@@ -1,3 +1,10 @@
+## [1.61.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.60.1...v1.61.0) (2026-12-22)
+
+
+### ✨ Features ✨
+
+* raise habit limits to 5 on Free and 15 on Pro ([#139](https://github.com/AtomiCloud/alcohol.zinc/issues/139)) ([0232eb5](https://github.com/AtomiCloud/alcohol.zinc/commit/0232eb589b115f606b48861bb9ff37aeac8c60e0))
+
 ## [1.60.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.60.0...v1.60.1) (2026-12-21)
 
 
