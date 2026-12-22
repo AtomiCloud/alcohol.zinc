@@ -1,3 +1,10 @@
+## [1.62.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.62.0...v1.62.1) (2026-12-22)
+
+
+### 🐛 Bug Fixes 🐛
+
+* count RevenueCat Test Store purchases on pichu ([#141](https://github.com/AtomiCloud/alcohol.zinc/issues/141)) ([547d93b](https://github.com/AtomiCloud/alcohol.zinc/commit/547d93b303418a34795c7ae2f8314332fe460db0))
+
 ## [1.62.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.61.0...v1.62.0) (2026-12-22)
 
 
