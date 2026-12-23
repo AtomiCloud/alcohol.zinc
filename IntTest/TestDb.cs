@@ -7,8 +7,9 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Xunit;
 
-// On purpose, not by accident: at most 16 test classes (and so databases and their connections) run at once, however
-// many cores there are, so a default Postgres (max_connections 100) is enough.
+// On purpose: xUnit 2.7 limits how many test continuations run at once, not how many fixtures (and so databases) are
+// open, so this does not cap open databases. It still bounds the work and the connections: measured peak at 16 cores
+// was 28 connections of 100 (a default Postgres). Admin CREATE/DROP work has its own cap below (AdminGate).
 [assembly: CollectionBehavior(MaxParallelThreads = 16)]
 
 namespace IntTest;
@@ -139,6 +140,9 @@ internal static class TestDb
   private static void Announce(NpgsqlConnectionStringBuilder s)
   {
     if (Interlocked.Exchange(ref _hooked, 1) == 0)
+      // Drops the templates when the process ends. If the test host is ended early (about 100 ms after shutdown
+      // starts) this drop can be cut short and a template stays behind. It carries this run id and the printed
+      // command removes it. Not measured here; the reviewer counted databases before and after 5 loaded runs: none left.
       AppDomain.CurrentDomain.ProcessExit += (_, _) =>
       {
         foreach (var t in Templates.Values.Where(t => t.IsValueCreated && t.Value.IsCompletedSuccessfully))
