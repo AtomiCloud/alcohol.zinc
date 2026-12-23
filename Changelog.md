@@ -1,3 +1,10 @@
+## [1.62.3](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.62.2...v1.62.3) (2026-12-23)
+
+
+### 🐛 Bug Fixes 🐛
+
+* let one tap select the code in Logto emails ([be7f526](https://github.com/AtomiCloud/alcohol.zinc/commit/be7f5267f934b6c6ba62d44e547e8e35f095ac8d))
+
 ## [1.62.2](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.62.1...v1.62.2) (2026-12-23)
 
 
