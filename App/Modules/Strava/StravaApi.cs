@@ -25,7 +25,8 @@ public class StravaApi(
 
   private record AthleteRes(long Id);
 
-  private record ActivityRes(string? Name, string SportType, DateTime StartDate, bool Manual);
+  private record ActivityRes(string? Name, string SportType, DateTime StartDate, bool Manual, double? Distance,
+    int? MovingTime);
 
   public async Task<Result<StravaGrant>> ExchangeCode(string code)
   {
@@ -54,7 +55,11 @@ public class StravaApi(
         return (StravaActivity?)null;
       response.EnsureSuccessStatusCode();
       var a = await response.Content.ReadFromJsonAsync<ActivityRes>(Json);
-      return a == null ? null : new StravaActivity { Name = a.Name ?? "", SportType = a.SportType, StartDate = a.StartDate, Manual = a.Manual };
+      return a == null ? null : new StravaActivity
+      {
+        Name = a.Name ?? "", SportType = a.SportType, StartDate = a.StartDate, Manual = a.Manual,
+        Distance = a.Distance, MovingTime = a.MovingTime
+      };
     });
 
   public Task<Result<Unit>> Revoke(string token) =>

@@ -66,6 +66,7 @@ public class FriendIntegrationTests : IAsyncLifetime
 
     public Task<Result<InboxNotificationPrincipal>> Upsert(string userId, InboxNotificationRecord record, bool bump) =>
       throw new NotImplementedException();
+    public Task<Result<bool>> Rewrite(string userId, InboxNotificationRecord record) => throw new NotImplementedException();
     public Task<Result<List<InboxNotificationPrincipal>>> Search(InboxSearch search) => throw new NotImplementedException();
     public Task<Result<int>> UnreadCount(string userId) => throw new NotImplementedException();
     public Task<Result<Unit?>> MarkRead(string userId, Guid id) => throw new NotImplementedException();

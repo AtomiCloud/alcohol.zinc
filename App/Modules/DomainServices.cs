@@ -144,6 +144,8 @@ public static class DomainServices
       .AutoTrace<Domain.Device.IDeviceService>();
     s.AddScoped<Domain.Device.IDeviceRepository, App.Modules.Device.Data.DeviceRepository>()
       .AutoTrace<Domain.Device.IDeviceRepository>();
+    s.AddScoped<Domain.Device.IPushSender, App.Modules.Device.FcmPushSender>()
+      .AutoTrace<Domain.Device.IPushSender>();
     s.AddScoped<IFriendStakeService, FriendStakeService>()
       .AutoTrace<IFriendStakeService>();
     s.AddScoped<IFriendStakeRepository, FriendStakeRepository>()
@@ -160,6 +162,8 @@ public static class DomainServices
       .AutoTrace<IStravaActivityRepository>();
     s.AddScoped<IStravaDayService, StravaDayService>()
       .AutoTrace<IStravaDayService>();
+    s.AddScoped<IStravaDoneNotifier, StravaDoneNotifier>()
+      .AutoTrace<IStravaDoneNotifier>();
     s.AddScoped<IStravaApi, StravaApi>()
       .AutoTrace<IStravaApi>();
 

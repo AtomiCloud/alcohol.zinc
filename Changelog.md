@@ -1,3 +1,15 @@
+## [1.63.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.62.3...v1.63.0) (2026-12-23)
+
+
+### ✨ Features ✨
+
+* cheer on the phone and in the Inbox when Strava completes a habit ([bf96328](https://github.com/AtomiCloud/alcohol.zinc/commit/bf9632826ea98b0c72589f6f16c738eb2c4adbec))
+
+
+### 🐛 Bug Fixes 🐛
+
+* wake the iPhone app with Strava done pushes ([5fa7b22](https://github.com/AtomiCloud/alcohol.zinc/commit/5fa7b22f8059012f5e54c9d3ebfe0fae83780964))
+
 ## [1.62.3](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.62.2...v1.62.3) (2026-12-23)
 
 
