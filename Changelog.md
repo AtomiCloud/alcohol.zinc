@@ -1,3 +1,14 @@
+## [1.64.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.63.0...v1.64.0) (2026-12-23)
+
+
+### 🧪 Tests 🧪
+
+* **inttest:** bound admin work, drop after the context ([2ce58be](https://github.com/AtomiCloud/alcohol.zinc/commit/2ce58bee9f09a589250ce9005336eac0179df8f5))
+* **inttest:** one database per DB-backed class, cloned from a template ([935557f](https://github.com/AtomiCloud/alcohol.zinc/commit/935557f68ad61313f5524abd67695f0bcd0c49a3))
+* **inttest:** only drop databases this run created ([8472529](https://github.com/AtomiCloud/alcohol.zinc/commit/8472529fbd6a39d7b280062c41873fdc3f2f3f8f))
+* **inttest:** owned handle per test database ([a9b53aa](https://github.com/AtomiCloud/alcohol.zinc/commit/a9b53aa7557c1b3508201d7a595abc5cb07339ae))
+* **inttest:** say what the xUnit cap and exit drop really do ([37c56ec](https://github.com/AtomiCloud/alcohol.zinc/commit/37c56ec353cf8818a3498eae76037ff7f8667538))
+
 ## [1.63.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.62.3...v1.63.0) (2026-12-23)
 
 
