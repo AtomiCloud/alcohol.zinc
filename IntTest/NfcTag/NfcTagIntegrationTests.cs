@@ -25,18 +25,17 @@ namespace IntTest.NfcTag;
 // PENALTY_TEST_DB, e.g. "Host=localhost;Port=5432;Database=nfc_test;
 // Username=postgres;Password=postgres;"). Unset -> tests Skip, so the suite
 // stays green without a database.
-[Collection(DbIntegrationCollection.Name)]
 public class NfcTagIntegrationTests : IAsyncLifetime
 {
   private const string SkipReason = "NFC_TAG_TEST_DB not set; skipping DB-backed NFC tag integration test.";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("NFC_TAG_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("NFC_TAG_TEST_DB"), nameof(NfcTagIntegrationTests));
   private MainDbContext _db = null!;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()

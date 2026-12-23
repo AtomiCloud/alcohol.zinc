@@ -21,18 +21,17 @@ namespace IntTest.Disbursement;
 //
 // Like the penalty suite, these require a real Postgres (raw FOR UPDATE + transactions). The
 // connection comes from PENALTY_TEST_DB; when unset the tests Skip rather than fail.
-[Collection(DbIntegrationCollection.Name)]
 public class DisbursementIntegrationTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed disbursement integration test.";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(DisbursementIntegrationTests));
   private MainDbContext _db = null!;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()

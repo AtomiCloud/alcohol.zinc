@@ -25,20 +25,19 @@ namespace IntTest.Check;
 // End-to-end scenarios for the core: daily checks, the user's timezone that follows the
 // phone, protections, Report and the stake outbox. A fake clock (explicit nowUtc) drives
 // the real CheckService against a real Postgres (PENALTY_TEST_DB), as the scheduler would.
-[Collection(DbIntegrationCollection.Name)]
 public class CheckScenarioTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed check scenarios.";
   private const string Singapore = "Asia/Singapore";
   private const string LosAngeles = "America/Los_Angeles";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(CheckScenarioTests));
   private MainDbContext _db = null!;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()

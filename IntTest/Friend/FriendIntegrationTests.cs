@@ -27,18 +27,17 @@ namespace IntTest.Friend;
 
 // Friends against a real Postgres (PENALTY_TEST_DB): the real FriendService over the real
 // FriendRepository, with a recording inbox standing in for IInboxService.
-[Collection(DbIntegrationCollection.Name)]
 public class FriendIntegrationTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed friend tests.";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(FriendIntegrationTests));
   private MainDbContext _db = null!;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
@@ -362,8 +361,7 @@ public class FriendIntegrationTests : IAsyncLifetime
   {
     Skip.If(_conn == null, SkipReason);
     await using var db = PenaltyIntegrationTests.NewContext(
-      string.Join(';', _conn!.Split(';').Where(p => !p.Trim().StartsWith("Database=", StringComparison.OrdinalIgnoreCase)))
-      + ";Database=friends_occurrence_migrate_test");
+      TestDb.Scope(_conn, "friends_occurrence_migrate_test")!);
     await db.Database.EnsureDeletedAsync();
     try
     {
@@ -766,8 +764,7 @@ public class FriendIntegrationTests : IAsyncLifetime
   {
     Skip.If(_conn == null, SkipReason);
     await using var db = PenaltyIntegrationTests.NewContext(
-      string.Join(';', _conn!.Split(';').Where(p => !p.Trim().StartsWith("Database=", StringComparison.OrdinalIgnoreCase)))
-      + ";Database=friends_migrate_test");
+      TestDb.Scope(_conn, "friends_migrate_test")!);
     await db.Database.EnsureDeletedAsync();
     try
     {

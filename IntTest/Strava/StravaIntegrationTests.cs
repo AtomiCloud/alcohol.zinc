@@ -27,13 +27,12 @@ namespace IntTest.Strava;
 
 // The Strava plugin end to end against a real Postgres (PENALTY_TEST_DB), with Strava's HTTP API
 // faked: webhook event -> fetch -> router -> check, plus disconnect and token refresh.
-[Collection(DbIntegrationCollection.Name)]
 public class StravaIntegrationTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed Strava tests.";
   private static readonly string[] EveryDay =
     ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(StravaIntegrationTests));
   private MainDbContext _db = null!;
   private readonly FakeStravaApi _api = new();
   private readonly FakePushSender _push = new();
@@ -48,7 +47,7 @@ public class StravaIntegrationTests : IAsyncLifetime
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()

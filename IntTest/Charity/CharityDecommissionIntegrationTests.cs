@@ -50,7 +50,7 @@ public class CharityDecommissionIntegrationTests : IAsyncLifetime
       Port = int.Parse(Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_PORT") ?? "55432"),
       User = Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_USER") ?? "test",
       Password = Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_PASS") ?? "test",
-      Database = "zinc_charity_decommission_test",
+      Database = TestDb.Name(nameof(CharityDecommissionIntegrationTests)),
       AutoMigrate = false,
       Timeout = 30,
     };
@@ -58,7 +58,7 @@ public class CharityDecommissionIntegrationTests : IAsyncLifetime
       new Dictionary<string, DatabaseOption> { [MainDbContext.Key] = opt });
     _db = new MainDbContext(_monitor, NullLoggerFactory.Instance);
     await _db.Database.EnsureDeletedAsync();
-    await _db.Database.EnsureCreatedAsync();
+    await TestDb.CreateAsync(TestDb.Conn(opt));
   }
 
   public async Task DisposeAsync()

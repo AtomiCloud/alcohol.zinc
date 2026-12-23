@@ -14,18 +14,17 @@ namespace IntTest.Notification;
 
 // The in-app inbox against a real Postgres (PENALTY_TEST_DB): the real InboxService over the
 // real InboxRepository, so the unique dedupe index and the user cascades are the database's.
-[Collection(DbIntegrationCollection.Name)]
 public class InboxIntegrationTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed inbox tests.";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(InboxIntegrationTests));
   private MainDbContext _db = null!;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()

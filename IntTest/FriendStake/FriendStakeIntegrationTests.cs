@@ -24,19 +24,18 @@ namespace IntTest.FriendStake;
 
 // "Tell my friends if I miss" against a real Postgres (PENALTY_TEST_DB): a missed check driven
 // through the real CheckService outbox reaches the friends watching the habit, and only them.
-[Collection(DbIntegrationCollection.Name)]
 public class FriendStakeIntegrationTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed friend stake tests.";
   private const string LosAngeles = "America/Los_Angeles";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(FriendStakeIntegrationTests));
   private MainDbContext _db = null!;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()

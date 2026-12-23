@@ -24,18 +24,17 @@ namespace IntTest.Routine;
 //
 // Connection comes from the ROUTINE_TEST_DB env var (same format as PENALTY_TEST_DB).
 // Unset -> tests Skip, so the suite stays green without a database.
-[Collection(DbIntegrationCollection.Name)]
 public class RoutineIntegrationTests : IAsyncLifetime
 {
   private const string SkipReason = "ROUTINE_TEST_DB not set; skipping DB-backed routine integration test.";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("ROUTINE_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("ROUTINE_TEST_DB"), nameof(RoutineIntegrationTests));
   private MainDbContext _db = null!;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()

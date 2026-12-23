@@ -9,18 +9,17 @@ namespace IntTest.Subscription;
 
 // Store billing in Postgres (PENALTY_TEST_DB): the renewal scan and claim skip store rows, a second
 // source is flagged once, and a webhook delivery is processed once.
-[Collection(DbIntegrationCollection.Name)]
 public class StoreBillingRepositoryTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed store billing tests.";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(StoreBillingRepositoryTests));
   private MainDbContext _db = null!;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()

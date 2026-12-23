@@ -55,7 +55,7 @@ public class DeleteAccountAirwallexE2ETests : IAsyncLifetime
       Port = int.Parse(Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_PORT") ?? "55432"),
       User = Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_USER") ?? "test",
       Password = Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_PASS") ?? "test",
-      Database = Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_DBNAME") ?? "zinctest",
+      Database = TestDb.Name(nameof(DeleteAccountAirwallexE2ETests)),
       AutoMigrate = false,
       Timeout = 30,
     };
@@ -63,7 +63,7 @@ public class DeleteAccountAirwallexE2ETests : IAsyncLifetime
       new Dictionary<string, DatabaseOption> { [MainDbContext.Key] = opt });
     _db = new MainDbContext(monitor, NullLoggerFactory.Instance);
     await _db.Database.EnsureDeletedAsync();
-    await _db.Database.EnsureCreatedAsync();
+    await TestDb.CreateAsync(TestDb.Conn(opt));
   }
 
   public async Task DisposeAsync()

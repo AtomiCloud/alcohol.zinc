@@ -15,20 +15,19 @@ namespace IntTest.Visit;
 // DB-backed tests for Visit rows against a real Postgres: the (UserId, Date) unique key,
 // idempotent recording (also under a race), and streaks computed from the stored rows.
 // Uses the NFC_TAG_TEST_DB server with its own database (visit_test). Unset -> Skip.
-[Collection(DbIntegrationCollection.Name)]
 public class VisitIntegrationTests : IAsyncLifetime
 {
   private const string SkipReason = "NFC_TAG_TEST_DB not set; skipping DB-backed visit integration test.";
   private const string Singapore = "Asia/Singapore";
   private static readonly DateOnly Today = new(2026, 12, 21);
-  private readonly string? _conn = Environment.GetEnvironmentVariable("NFC_TAG_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("NFC_TAG_TEST_DB"), nameof(VisitIntegrationTests));
   private MainDbContext _db = null!;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = NewContext();
-    await _db.Database.EnsureCreatedAsync();
+    await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
@@ -49,7 +48,7 @@ public class VisitIntegrationTests : IAsyncLifetime
     {
       Host = parts.GetValueOrDefault("host", "localhost"),
       Port = int.TryParse(parts.GetValueOrDefault("port", "5432"), out var p) ? p : 5432,
-      Database = "visit_test",
+      Database = parts.GetValueOrDefault("database", "visit_test"),
       User = parts.GetValueOrDefault("username", parts.GetValueOrDefault("user", "postgres")),
       Password = parts.GetValueOrDefault("password", "postgres"),
       AutoMigrate = false,

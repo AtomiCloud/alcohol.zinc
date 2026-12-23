@@ -34,18 +34,17 @@ namespace IntTest.Penalty;
 // When it is not set the tests Skip rather than fail, so the suite is green in
 // environments without a database while still exercising the full L3->L6 path
 // wherever Postgres is available (CI / the later build phase).
-[Collection(DbIntegrationCollection.Name)]
 public class PenaltyIntegrationTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed penalty integration test.";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(PenaltyIntegrationTests));
   private MainDbContext _db = null!;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
