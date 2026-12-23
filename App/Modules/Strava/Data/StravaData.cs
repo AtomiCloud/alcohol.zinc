@@ -80,6 +80,8 @@ public class StravaActivityData
 
   public required DateTime StartUtc { get; set; }
   public required bool Manual { get; set; }
+  public double? DistanceM { get; set; }
+  public int? MovingTimeS { get; set; }
   public required DateOnly LocalDate { get; set; }
 
   public Guid? HabitId { get; set; }

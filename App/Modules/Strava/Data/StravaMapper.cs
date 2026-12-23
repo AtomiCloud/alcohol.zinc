@@ -108,6 +108,8 @@ public static class StravaMapper
     data.SportType = record.SportType;
     data.StartUtc = DateTime.SpecifyKind(record.StartUtc, DateTimeKind.Utc);
     data.Manual = record.Manual;
+    data.DistanceM = record.DistanceM;
+    data.MovingTimeS = record.MovingTimeS;
     data.LocalDate = record.LocalDate;
     data.FetchedAtUtc = DateTime.SpecifyKind(fetchedAtUtc, DateTimeKind.Utc);
     return data;
@@ -119,6 +121,8 @@ public static class StravaMapper
     SportType = data.SportType,
     StartUtc = DateTime.SpecifyKind(data.StartUtc, DateTimeKind.Utc),
     Manual = data.Manual,
+    DistanceM = data.DistanceM,
+    MovingTimeS = data.MovingTimeS,
     LocalDate = data.LocalDate
   };
 

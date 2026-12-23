@@ -1,8 +1,10 @@
 using App.Modules.Charities.Data;
 using App.Modules.Check.Data;
 using App.Modules.Configurations.Data;
+using App.Modules.Device.Data;
 using App.Modules.Habit.Data;
 using App.Modules.HabitVersion.Data;
+using App.Modules.Notification.Data;
 using App.Modules.Proof.Data;
 using App.Modules.Strava.Data;
 using App.Modules.System;
@@ -10,6 +12,9 @@ using App.Modules.Users.Data;
 using App.StartUp.Database;
 using App.StartUp.Options;
 using CSharp_Result;
+using Domain.Device;
+using Domain.Habit;
+using Domain.Notification;
 using Domain.Proof;
 using Domain.Strava;
 using IntTest.Check;
@@ -31,6 +36,7 @@ public class StravaIntegrationTests : IAsyncLifetime
   private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
   private MainDbContext _db = null!;
   private readonly FakeStravaApi _api = new();
+  private readonly FakePushSender _push = new();
   private static readonly Encryptor Encryptor =
     new(Options.Create(new EncryptionOption { Secret = new string('k', 32) }));
 
@@ -60,7 +66,15 @@ public class StravaIntegrationTests : IAsyncLifetime
   private StravaDayService Days() => new(Activities(), new CheckRepository(_db, NullLogger<CheckRepository>.Instance),
     new ProofBindingRepository(_db, NullLogger<ProofBindingRepository>.Instance),
     new ConfigurationRepository(_db, NullLogger<ConfigurationRepository>.Instance), Checks.Settle,
-    Checks.Setup(_db), NullLogger<StravaDayService>.Instance);
+    Checks.Setup(_db), new StravaDoneNotifier(
+      new InboxService(new InboxRepository(_db, NullLogger<InboxRepository>.Instance)),
+      new DeviceService(new DeviceRepository(_db, NullLogger<DeviceRepository>.Instance), _push,
+        NullLogger<DeviceService>.Instance),
+      new App.Modules.Habit.Data.HabitRepository(_db, NullLogger<App.Modules.Habit.Data.HabitRepository>.Instance),
+      new StreakService(new App.Modules.Habit.Data.StreakRepository(_db,
+        NullLogger<App.Modules.Habit.Data.StreakRepository>.Instance)),
+      NullLogger<StravaDoneNotifier>.Instance),
+    NullLogger<StravaDayService>.Instance);
 
   private StravaService Service() =>
     new(_api, Connections(), Activities(), Days(), NullLogger<StravaService>.Instance);
@@ -78,7 +92,8 @@ public class StravaIntegrationTests : IAsyncLifetime
     return userId;
   }
 
-  private async Task<Guid> SeedStravaHabit(string userId, string sportTypes = "\"Run\"", int? habitHour = null)
+  private async Task<Guid> SeedStravaHabit(string userId, string sportTypes = "\"Run\"", int? habitHour = null,
+    string task = "Run")
   {
     var habitId = Guid.NewGuid();
     var charityId = Guid.NewGuid();
@@ -86,7 +101,7 @@ public class StravaIntegrationTests : IAsyncLifetime
     _db.Habits.Add(new HabitData { Id = habitId, UserId = userId, Version = 1, Enabled = true });
     _db.HabitVersions.Add(new HabitVersionData
     {
-      HabitId = habitId, CharityId = charityId, Version = 1, Task = "Run", DaysOfWeek = EveryDay,
+      HabitId = habitId, CharityId = charityId, Version = 1, Task = task, DaysOfWeek = EveryDay,
       NotificationTime = new TimeOnly(19, 0), HabitTime = habitHour is { } h ? new TimeOnly(h, 0) : null,
       Timezone = "UTC",
       StakeCents = 0, StakeCurrency = "USD", RatioBasisPoints = 10000
@@ -405,6 +420,131 @@ public class StravaIntegrationTests : IAsyncLifetime
     late.IsFailure().Should().BeTrue();
     late.FailureOrDefault().Should().BeOfType<StravaDayLockedException>();
     (await EvidenceOf(morning)).Should().Be("30");
+  }
+
+  private Task<List<InboxNotificationData>> DoneNotices(string userId) =>
+    _db.InboxNotifications.AsNoTracking().Where(n => n.UserId == userId && n.Kind == InboxKinds.StravaDone)
+      .ToListAsync();
+
+  private async Task SeedPhone(string userId, string token) =>
+    (await new DeviceRepository(_db, NullLogger<DeviceRepository>.Instance)
+      .Upsert(userId, new DeviceRecord { Token = token, Platform = "ios" }, Now)).IsSuccess().Should().BeTrue();
+
+  // Strava completes the habit: one Inbox row and one push, with the activity's distance and never
+  // its name. A replay changes nothing, a dead phone token is dropped, and deleting the activity
+  // deletes its notice.
+  [SkippableFact]
+  public async Task DoneByStrava_CheersOnceInTheInboxAndOnThePhone()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var userId = await SeedUser();
+    var habitId = await SeedStravaHabit(userId, task: "Morning run");
+    await SeedPhone(userId, "live-token");
+    await SeedPhone(userId, "dead-token");
+    _push.Dead.Add("dead-token");
+    await Connect(userId, athleteId: 5005);
+    _api.Activities[555] = new StravaActivity
+      { Name = "Run past my ex's house", SportType = "Run", StartDate = Morning, Distance = 5210, MovingTime = 1800 };
+
+    await Service().Process(Activity("create", 555, 5005), Now);
+    await Service().Process(Activity("update", 555, 5005), Now); // replay
+
+    var notice = (await DoneNotices(userId)).Should().ContainSingle().Subject;
+    notice.DedupeKey.Should().Be($"strava_done:{habitId}:2026-01-05");
+    notice.Title.Should().Contain("Morning run is done");
+    notice.Body.Should().StartWith("Your 5.2 km run").And.NotContain("ex's");
+    notice.Data.Should().Contain("\"activityId\":555").And.Contain(habitId.ToString());
+    _push.Sent.Select(p => p.Token).Should().Equal("live-token", "dead-token");
+    _push.Sent[0].Message.Title.Should().Be(notice.Title);
+    _push.Sent[0].Message.Data["kind"].Should().Be("strava_done");
+    _push.Sent[0].Message.Ttl.Should().Be(TimeSpan.FromHours(12));
+    (await _db.DeviceTokens.AsNoTracking().Where(d => d.UserId == userId).Select(d => d.Token).ToListAsync())
+      .Should().Equal("live-token");
+
+    await Service().Process(Activity("delete", 555, 5005), Now);
+    (await DoneNotices(userId)).Should().BeEmpty();
+  }
+
+  // A habit that loses its activity says so quietly; filling it again rewrites the same row with no
+  // second push. Choosing in the app sends nothing. Disconnecting deletes the notices.
+  [SkippableFact]
+  public async Task LostAndRefilled_UpdatesTheRowQuietly_AndDisconnectDeletesIt()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var userId = await SeedUser();
+    await SeedStravaHabit(userId, task: "Morning run", habitHour: 9);
+    await SeedPhone(userId, "phone");
+    await Connect(userId, athleteId: 6006);
+    _api.Activities[10] = new StravaActivity { SportType = "Run", StartDate = Morning, MovingTime = 2700 };
+    await Service().Process(Activity("create", 10, 6006), Now);
+    _push.Sent.Should().HaveCount(1);
+
+    _api.Activities[10] = new StravaActivity { SportType = "Ride", StartDate = Morning, MovingTime = 2700 };
+    await Service().Process(Activity("update", 10, 6006), Now);
+    var reopened = (await DoneNotices(userId)).Should().ContainSingle().Subject;
+    reopened.Title.Should().Be("Morning run is open again");
+    reopened.Data.Should().NotContain("activityId");
+
+    _api.Activities[20] = new StravaActivity { SportType = "Run", StartDate = Morning.AddHours(2), MovingTime = 4800 };
+    await Service().Process(Activity("create", 20, 6006), Now);
+    var refilled = (await DoneNotices(userId)).Should().ContainSingle().Subject;
+    refilled.Body.Should().StartWith("Your 1 h 20 min run");
+    refilled.ReadAtUtc.Should().BeNull();
+    _push.Sent.Should().HaveCount(1, "one message per habit per day");
+
+    // Picking in the app: nothing new, even for a habit with no notice yet.
+    var second = await SeedStravaHabit(userId, task: "Evening run", habitHour: 18);
+    (await Days().Assign(userId, 20, second, Now)).IsSuccess().Should().BeTrue();
+    (await DoneNotices(userId)).Should().ContainSingle();
+    _push.Sent.Should().HaveCount(1);
+
+    (await Service().Disconnect(userId)).IsSuccess().Should().BeTrue();
+    (await DoneNotices(userId)).Should().BeEmpty();
+  }
+
+  // 10 pm to 8 am the cheer waits in the Inbox unless the activity started in the last 3 hours. An
+  // activity that arrives after midnight (before the day settles) is "for yesterday". Notices go
+  // with the 7-day clean-up.
+  [SkippableFact]
+  public async Task NightAndLateSync_AndSevenDayCleanUp()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var userId = await SeedUser();
+    var early = await SeedStravaHabit(userId, task: "Morning run", habitHour: 7);
+    var late = await SeedStravaHabit(userId, task: "Night swim", sportTypes: "\"Swim\"", habitHour: 23);
+    await SeedPhone(userId, "phone");
+    await Connect(userId, athleteId: 7007, expiresAtUtc: At(7, 12));
+    await Checks.Service(_db).OpenUpcoming(At(5, 12));
+
+    // 23:00: the 07:00 run is too old to wake anyone.
+    _api.Activities[1] = new StravaActivity { SportType = "Run", StartDate = Morning, Distance = 5000 };
+    await Service().Process(Activity("create", 1, 7007), At(5, 23));
+    _push.Sent.Should().BeEmpty();
+    (await DoneNotices(userId)).Should().ContainSingle(n => n.DedupeKey!.Contains(early.ToString()));
+
+    // 01:00 the next day: the 23:30 swim counts for yesterday, and it is recent enough to push.
+    _api.Activities[2] = new StravaActivity { SportType = "Swim", StartDate = At(5, 23, 30), Distance = 1500 };
+    await Service().Process(Activity("create", 2, 7007), At(6, 1));
+    var swim = (await DoneNotices(userId)).Single(n => n.DedupeKey!.Contains(late.ToString()));
+    swim.Title.Should().Be("Night swim is done for yesterday");
+    swim.Body.Should().Be("Your 1.5 km swim came in late, but it still counted. Good job.");
+    _push.Sent.Should().ContainSingle().Which.Message.Title.Should().Be(swim.Title);
+
+    (await Activities().DeleteFetchedBefore(DateTime.UtcNow.AddDays(1))).IsSuccess().Should().BeTrue();
+    (await DoneNotices(userId)).Should().BeEmpty();
+  }
+
+  private sealed class FakePushSender : IPushSender
+  {
+    public HashSet<string> Dead { get; } = [];
+    public List<(string Token, PushMessage Message)> Sent { get; } = [];
+    public bool Enabled => true;
+
+    public Task<Result<PushResult>> Send(string token, PushMessage message)
+    {
+      Sent.Add((token, message));
+      return Task.FromResult<Result<PushResult>>(Dead.Contains(token) ? PushResult.Unregistered : PushResult.Sent);
+    }
   }
 
   private sealed class FakeStravaApi : IStravaApi

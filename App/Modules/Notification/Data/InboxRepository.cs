@@ -18,10 +18,10 @@ public class InboxRepository(MainDbContext db, ILogger<InboxRepository> logger) 
     {
       db.InboxNotifications.Add(data);
       await db.SaveChangesAsync();
-      if (data.FriendRequestId == null) return data.ToPrincipal();
+      if (data.FriendRequestId == null) return data.ToPrincipal() with { Created = true };
       // Read the current outcome even when this context previously loaded the Pending row.
       return (await db.InboxNotifications.AsNoTracking().Include(x => x.FriendRequest)
-        .SingleAsync(x => x.Id == data.Id)).ToPrincipal();
+        .SingleAsync(x => x.Id == data.Id)).ToPrincipal() with { Created = true };
     }
     catch (UniqueConstraintException) when (record.DedupeKey != null)
     {
@@ -70,11 +70,34 @@ public class InboxRepository(MainDbContext db, ILogger<InboxRepository> logger) 
           ""UpdatedAtUtc"" = CASE WHEN {bump} THEN EXCLUDED.""UpdatedAtUtc"" ELSE ""InboxNotifications"".""UpdatedAtUtc"" END,
           ""ReadAtUtc"" = CASE WHEN {bump} THEN NULL ELSE ""InboxNotifications"".""ReadAtUtc"" END
         RETURNING *").AsNoTracking().ToListAsync();
-      return rows.Single().ToPrincipal();
+      // An insert keeps this call's time; an update keeps the row's first one.
+      var row = rows.Single().ToPrincipal();
+      return row with { Created = row.CreatedAtUtc == at };
     }
     catch (Exception e)
     {
       logger.LogError(e, "Upsert inbox notification failed for UserId={UserId} DedupeKey={DedupeKey}", userId,
+        record.DedupeKey);
+      throw;
+    }
+  }
+
+  public async Task<Result<bool>> Rewrite(string userId, InboxNotificationRecord record)
+  {
+    try
+    {
+      var affected = await db.InboxNotifications
+        .Where(x => x.UserId == userId && x.DedupeKey == record.DedupeKey)
+        .ExecuteUpdateAsync(s => s
+          .SetProperty(x => x.Kind, record.Kind)
+          .SetProperty(x => x.Title, record.Title)
+          .SetProperty(x => x.Body, record.Body)
+          .SetProperty(x => x.Data, record.Data));
+      return affected > 0;
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "Rewrite inbox notification failed for UserId={UserId} DedupeKey={DedupeKey}", userId,
         record.DedupeKey);
       throw;
     }

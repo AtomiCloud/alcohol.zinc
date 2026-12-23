@@ -18,8 +18,8 @@ public interface IStravaConnectionRepository
   Task<Result<StravaConnectionPrincipal?>> RefreshLocked(string userId,
     Func<StravaConnectionPrincipal, Task<Result<StravaTokens?>>> refresh);
 
-  // Deletes the connection, the user's Strava bindings, cached activities and the Strava evidence
-  // on their habits (Strava's terms: delete Strava data on disconnect). Check results stay. Null
+  // Deletes the connection, the user's Strava bindings, cached activities, Strava done notices and
+  // the Strava evidence on their habits (Strava's terms: delete Strava data on disconnect). Check results stay. Null
   // when not connected.
   Task<Result<Unit?>> Purge(string userId);
 
@@ -40,9 +40,10 @@ public interface IStravaActivityRepository
   // Sets the assignment of each given activity of the user.
   Task<Result<Unit>> SetAssignments(string userId, Dictionary<long, StravaAssignment> assignments);
 
+  // Also deletes the done notice that names it.
   Task<Result<int>> Delete(long activityId);
 
-  // Strava's 7-day cache limit: deletes activities fetched before the cutoff.
+  // Strava's 7-day cache limit: deletes activities fetched, and done notices created, before the cutoff.
   Task<Result<int>> DeleteFetchedBefore(DateTime cutoffUtc);
 
   // Runs work while holding the user's Strava day lock, so two writers (a webhook and the

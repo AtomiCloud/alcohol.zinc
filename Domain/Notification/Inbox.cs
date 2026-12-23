@@ -20,6 +20,7 @@ public static class InboxKinds
   public const string ChallengeResults = "challenge_results";
   public const string CircleRemoved = "circle_removed";
   public const string CircleOwner = "circle_owner";
+  public const string StravaDone = "strava_done"; // One per habit and day: Strava completed it (kept 7 days)
 }
 
 public record InboxNotificationRecord
@@ -52,6 +53,9 @@ public record InboxNotificationPrincipal
   public DateTime? ReadAtUtc { get; init; }
   public required InboxNotificationRecord Record { get; init; }
   public InboxFriendRequest? FriendRequest { get; init; }
+
+  // True only on what Post or Upsert returns when that call created the row (not a dedupe or update).
+  public bool Created { get; init; }
 }
 
 public record InboxSearch
@@ -74,6 +78,10 @@ public interface IInboxService
   // and becomes unread again; without it (an undo) only the text changes.
   Task<Result<InboxNotificationPrincipal>> Upsert(string userId, InboxNotificationRecord record, bool bump);
 
+  // Rewrites the text and data of the notification with record's DedupeKey, without moving it or
+  // marking it unread. False when there is none (nothing is created).
+  Task<Result<bool>> Rewrite(string userId, InboxNotificationRecord record);
+
   // Most recently updated first.
   Task<Result<List<InboxNotificationPrincipal>>> Search(InboxSearch search);
 
@@ -90,6 +98,7 @@ public interface IInboxRepository
   Task<Result<InboxNotificationPrincipal>> Create(string userId, InboxNotificationRecord record);
   Task<Result<InboxNotificationPrincipal>> Upsert(string userId, InboxNotificationRecord record, bool bump,
     DateTime atUtc);
+  Task<Result<bool>> Rewrite(string userId, InboxNotificationRecord record);
   Task<Result<List<InboxNotificationPrincipal>>> Search(InboxSearch search);
   Task<Result<int>> UnreadCount(string userId);
   Task<Result<Unit?>> MarkRead(string userId, Guid id, DateTime atUtc);
