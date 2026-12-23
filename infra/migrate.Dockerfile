@@ -27,8 +27,12 @@ RUN apk add --no-cache tzdata icu-libs ca-certificates && update-ca-certificates
 RUN addgroup -g 1000 dotnet  && adduser -G dotnet -u 1000 dotnet -D
 USER dotnet
 WORKDIR /app
+# dotnet-ef has a per-architecture launcher, so it is installed here for the target (a few seconds,
+# not the compile); everything built above is copied from the native stage.
+RUN dotnet tool install --global dotnet-ef --version 8.0.0
 COPY --from=bundle --chown=dotnet /app /app
-COPY --from=bundle --chown=dotnet /home/dotnet /home/dotnet
+COPY --from=bundle --chown=dotnet /home/dotnet/.nuget /home/dotnet/.nuget
+COPY --from=bundle --chown=dotnet /home/dotnet/.local /home/dotnet/.local
 ENV PATH="$PATH:/home/dotnet/.dotnet/tools"
 ENV LANDSCAPE=lapras
 ENV DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=0
