@@ -56,7 +56,8 @@ public class FcmPushSender(
               ["apns-priority"] = "10",
               ["apns-expiration"] = DateTimeOffset.UtcNow.AddSeconds(ttl).ToUnixTimeSeconds().ToString(),
             },
-            payload = new { aps = new { sound = "default" } }
+            // content-available wakes the app briefly, so it can drop a reminder the push made moot.
+            payload = new { aps = new Dictionary<string, object> { ["sound"] = "default", ["content-available"] = 1 } }
           }
         }
       };
