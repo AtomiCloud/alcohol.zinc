@@ -18,27 +18,86 @@ Use `task email:dev` for browser previews. The admin-only email test endpoint is
 approval and a nominated test inbox. It supports the eight Zinc notification
 templates, not the auth connector described below.
 
-## OTP / Logto
+## Logto sign-in emails
 
-`verification-code.tsx` exports `templates/verification-code.html` using the same
-shared layout. It is a generic one-time-code message suitable for Logto SMTP's
-`Register`, `SignIn`, `ForgotPassword` and `Generic` usages. Its only runtime
-placeholder is `{{code}}`; brand URLs are literal HTTPS URLs because Logto does
-not supply Zinc's `baseUrl` or `supportEmail` variables. Code expiration remains
-enforced by Logto; the template does not invent a lifetime.
+Logto sends its own one-time-code emails (sign-in, sign-up and the rest). Zinc
+does not send them. The approved templates (look B) live in
+`App/Templates/Logto/`:
 
-This file is **not automatically installed into Logto by a Zinc deployment**.
-The connector's live configuration is stored separately. After confirming the
-installed connector and obtaining approval, retain its SMTP credentials,
-sender and other settings; update only the relevant existing template entries
-with `contentType: "text/html"`, an appropriate subject, and the exported HTML
-as `content`. Do not replace the connector's entire templates array: other
-usage types or languages may already be configured. Inspect both staging and
-production configurations before applying anything.
+- `<UsageType>.html`, one per Logto usage type: `SignIn`, `Register`,
+  `ForgotPassword`, `OrganizationInvitation`, `Generic`,
+  `UserPermissionValidation`, `BindNewIdentifier`, `MfaVerification` and
+  `BindMfa`. Each file is the whole email. Its only placeholder is `{{code}}`.
+- `subjects.json`: the subject for each usage type (plus the copy used in the
+  mockups).
 
-The SMTP substitution contract was checked against
-`AtomiCloud/aldehyde.logto/packages/connectors/connector-smtp/src/types.ts` and
-its README; this does not establish which connector is currently installed.
+The emails load `wisp-nap.png` and `gaegu-lazytax.woff2` from
+`https://lazytax.club/images/email/`, served by argon on raichu
+(`public/images/email/`). Without the picture or the font the email still
+reads well. The font needs `Access-Control-Allow-Origin: *` (argon's
+`public/_headers`).
+
+These files are **not installed by a Zinc deployment**. They are the source of
+truth; Logto keeps its own copy in the connector's configuration.
+
+### The connector
+
+Each landscape's Logto (`AtomiCloud/aldehyde.logto`) sends email through the
+`aws-ses-mail` connector. On pichu its ID is `kiugkn7j7xor`. The connector
+config holds the SES keys, `region`, `emailAddress` (the From address),
+`configurationSetName` and `templates`. Each template is
+`{ usageType, subject, content }`. The connector always sends `content` as HTML
+and has no `contentType` field. The From address is used as is, so a sender
+name needs the `Name <address>` form.
+
+Logto's own email templates (`/api/email-templates`) win over the connector's.
+Keep that list empty, or update it too.
+
+### Reinstalling
+
+Do one landscape at a time, with approval. Back up the current templates first.
+
+1. Get a Management API token. The client is `Auth.Management.Id` in that
+   landscape's `App/Config/settings.<landscape>.yaml`; its secret is
+   `ATOMI_AUTH__MANAGEMENT__SECRET` in the `zinc` secret of the `alcohol`
+   namespace.
+
+   ```bash
+   L=https://api.lithium.alcohol.pichu.cluster.atomi.cloud
+   SECRET=$(kubectl get secret zinc -n alcohol \
+     -o jsonpath='{.data.ATOMI_AUTH__MANAGEMENT__SECRET}' | base64 -d)
+   TOKEN=$(curl -s -u "q821ucbj78gyppgqsx179:$SECRET" \
+     -d grant_type=client_credentials -d scope=all \
+     -d resource=https://default.logto.app/api "$L/oidc/token" | jq -r .access_token)
+   ```
+
+2. Read the connector and back up its templates:
+
+   ```bash
+   curl -s -H "Authorization: Bearer $TOKEN" "$L/api/connectors/kiugkn7j7xor" > connector.json
+   jq .config.templates connector.json > templates-backup.json
+   ```
+
+3. Replace only `config.templates`, keeping every other config field, then
+   read the connector again and compare:
+
+   ```bash
+   scripts/logto/email-templates.sh connector.json > patch.json
+   curl -s -X PATCH -H "Authorization: Bearer $TOKEN" \
+     -H 'Content-Type: application/json' --data @patch.json \
+     "$L/api/connectors/kiugkn7j7xor" > /dev/null
+   rm patch.json connector.json # they hold the SES keys
+   ```
+
+4. Send 1 real sign-in code to a test inbox. Check that it arrives as HTML,
+   the picture loads and the sender is right.
+
+To undo, PATCH the backup the same way, with this body:
+
+```bash
+jq --slurpfile t templates-backup.json '{config: (.config | .templates = $t[0])}' \
+  connector.json > patch.json
+```
 
 ## Compatibility checks
 

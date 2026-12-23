@@ -1,0 +1,65 @@
+[
+ {
+  "usageType": "SignIn",
+  "subject": "Your LazyTax sign-in code",
+  "headline": "Your sign-in code",
+  "body": "Type this code in LazyTax to sign in.",
+  "ifNotYou": "Didn’t ask for this? You can ignore this email."
+ },
+ {
+  "usageType": "Register",
+  "subject": "Your LazyTax sign-up code",
+  "headline": "Finish signing up",
+  "body": "Type this code in LazyTax to make your account.",
+  "ifNotYou": "Didn’t ask for this? You can ignore this email."
+ },
+ {
+  "usageType": "BindNewIdentifier",
+  "subject": "Confirm your new LazyTax email",
+  "headline": "Confirm your new email",
+  "body": "Type this code in LazyTax to add this email to your account.",
+  "ifNotYou": "Didn’t ask for this? You can ignore this email. It won’t be added."
+ },
+ {
+  "usageType": "ForgotPassword",
+  "subject": "Your LazyTax password code",
+  "headline": "Set a new password",
+  "body": "Type this code in LazyTax to set a new password.",
+  "ifNotYou": "Didn’t ask for this? You can ignore this email. Your password stays the same."
+ },
+ {
+  "usageType": "Generic",
+  "subject": "Your LazyTax code",
+  "headline": "Your code",
+  "body": "Type this code in LazyTax to carry on.",
+  "ifNotYou": "Didn’t ask for this? You can ignore this email."
+ },
+ {
+  "usageType": "UserPermissionValidation",
+  "subject": "Your LazyTax security code",
+  "headline": "Check it’s you",
+  "body": "Type this code in LazyTax so we know it’s you.",
+  "ifNotYou": "Didn’t ask for this? You can ignore this email."
+ },
+ {
+  "usageType": "MfaVerification",
+  "subject": "Your LazyTax 2-step code",
+  "headline": "Your 2-step code",
+  "body": "Type this code in LazyTax to finish signing in.",
+  "ifNotYou": "Not you? Don’t share this code. Email us at support@lazytax.club."
+ },
+ {
+  "usageType": "BindMfa",
+  "subject": "Set up 2-step sign-in for LazyTax",
+  "headline": "Set up 2-step sign-in",
+  "body": "Type this code in LazyTax to turn on 2-step sign-in.",
+  "ifNotYou": "Didn’t ask for this? You can ignore this email."
+ },
+ {
+  "usageType": "OrganizationInvitation",
+  "subject": "Your LazyTax invite code",
+  "headline": "You’re invited",
+  "body": "Type this code in LazyTax to accept your invite.",
+  "ifNotYou": "Didn’t expect this? You can ignore this email."
+ }
+]
