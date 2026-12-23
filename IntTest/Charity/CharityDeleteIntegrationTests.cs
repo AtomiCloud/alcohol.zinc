@@ -59,8 +59,7 @@ public class CharityDeleteIntegrationTests : IAsyncLifetime
   public async Task DisposeAsync()
   {
     if (!_enabled) return;
-    if (_owned != null) await _owned.DisposeAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   private CharityRepository Charities() => new(_db, NullLogger<CharityRepository>.Instance);

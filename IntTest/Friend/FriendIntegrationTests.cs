@@ -44,8 +44,7 @@ public class FriendIntegrationTests : IAsyncLifetime
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    if (_owned != null) await _owned.DisposeAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   private sealed class RecordingInbox(bool fail = false, bool throws = false) : IInboxService
@@ -407,7 +406,7 @@ public class FriendIntegrationTests : IAsyncLifetime
     }
     finally
     {
-      await owned.DisposeAsync();
+      await TestDb.DisposeAsync(owned, db);
     }
   }
 
@@ -790,7 +789,7 @@ public class FriendIntegrationTests : IAsyncLifetime
     }
     finally
     {
-      await owned.DisposeAsync();
+      await TestDb.DisposeAsync(owned, db);
     }
   }
 

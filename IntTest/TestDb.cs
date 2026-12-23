@@ -5,6 +5,11 @@ using App.StartUp.Options;
 using IntTest.Penalty;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Xunit;
+
+// On purpose, not by accident: at most 16 test classes (and so databases and their connections) run at once, however
+// many cores there are, so a default Postgres (max_connections 100) is enough.
+[assembly: CollectionBehavior(MaxParallelThreads = 16)]
 
 namespace IntTest;
 
@@ -24,7 +29,11 @@ internal static class TestDb
 {
   private static readonly string Run = Guid.NewGuid().ToString("N")[..20];
   private static readonly ConcurrentDictionary<string, Lazy<Task<Owned>>> Templates = new();
+  private static readonly ConcurrentDictionary<string, byte> Announced = new();
   private static int _hooked;
+  // At most 8 maintenance (CREATE/DROP) connections exist at once. A permit is taken BEFORE a connection is opened,
+  // so waiting for it never counts against the connection timeout; the connections themselves are unpooled.
+  private static readonly SemaphoreSlim AdminGate = new(8);
 
   public static string? Scope(string? conn, string label) =>
     conn == null ? null : new NpgsqlConnectionStringBuilder(conn) { Database = Name(label) }.ConnectionString;
@@ -57,6 +66,19 @@ internal static class TestDb
       Database = Name(label)
     }.ConnectionString;
 
+  // The disposal order every test uses: the EF context first (so its connections go back to the pool), then that
+  // pool is cleared by the connection EF really used, then the database is dropped.
+  public static async Task DisposeAsync(IAsyncDisposable? owned, DbContext? db)
+  {
+    if (db != null)
+    {
+      var real = (NpgsqlConnection)db.Database.GetDbConnection();
+      await db.DisposeAsync();
+      NpgsqlConnection.ClearPool(real);
+    }
+    if (owned != null) await owned.DisposeAsync();
+  }
+
   // The database named in conn, with the full schema.
   public static async Task<IAsyncDisposable> CreateAsync(string conn)
   {
@@ -76,21 +98,29 @@ internal static class TestDb
     var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..8].ToLowerInvariant();
     var own = new NpgsqlConnectionStringBuilder(target.ConnectionString) { Database = Name("tpl_" + hash) };
     var template = await Make(own, null);
-    await using (var db = PenaltyIntegrationTests.NewContext(own.ConnectionString))
+    try
     {
-      await db.Database.EnsureCreatedAsync();
-      NpgsqlConnection.ClearPool((NpgsqlConnection)db.Database.GetDbConnection());
+      await using (var db = PenaltyIntegrationTests.NewContext(own.ConnectionString))
+      {
+        await db.Database.EnsureCreatedAsync();
+        NpgsqlConnection.ClearPool((NpgsqlConnection)db.Database.GetDbConnection());
+      }
+      await using var admin = await template.OpenAdmin();
+      // Clone-source rule: no session may be connected to the template. Wait (a deadline, not a test retry).
+      var deadline = DateTime.UtcNow.AddSeconds(30);
+      while (await Scalar(admin.C, $"SELECT count(*) FROM pg_stat_activity WHERE datname = '{template.Name}'") > 0)
+      {
+        if (DateTime.UtcNow > deadline) throw new TimeoutException($"sessions stayed connected to {template.Name}");
+        await Task.Delay(20);
+      }
+      await Exec(admin.C, $"ALTER DATABASE {Q(template.Name)} WITH ALLOW_CONNECTIONS false");
+      return template;
     }
-    await using var admin = await template.OpenAdmin();
-    // Clone-source rule: no session may be connected to the template. Wait (a deadline, not a test retry).
-    var deadline = DateTime.UtcNow.AddSeconds(30);
-    while (await Scalar(admin, $"SELECT count(*) FROM pg_stat_activity WHERE datname = '{template.Name}'") > 0)
+    catch
     {
-      if (DateTime.UtcNow > deadline) throw new TimeoutException($"sessions stayed connected to {template.Name}");
-      await Task.Delay(20);
+      await template.DisposeAsync(); // a template that failed to build must not stay behind
+      throw;
     }
-    await Exec(admin, $"ALTER DATABASE {Q(template.Name)} WITH ALLOW_CONNECTIONS false");
-    return template;
   }
 
   // Plain CREATE DATABASE (fails if the name exists, so there is no handle then).
@@ -100,25 +130,26 @@ internal static class TestDb
     await using (var admin = await owned.OpenAdmin())
     {
       Announce(target);
-      await Exec(admin, $"CREATE DATABASE {Q(owned.Name)}" + (template == null ? "" : $" TEMPLATE {Q(template)}"));
+      await Exec(admin.C, $"CREATE DATABASE {Q(owned.Name)}" + (template == null ? "" : $" TEMPLATE {Q(template)}"));
     }
     return owned;
   }
 
-  // Printed once, before anything is created: how to remove what a crashed run leaves.
+  // Printed once per server, before anything is created there: how to remove what a crashed run leaves.
   private static void Announce(NpgsqlConnectionStringBuilder s)
   {
-    if (Interlocked.Exchange(ref _hooked, 1) == 1) return;
-    AppDomain.CurrentDomain.ProcessExit += (_, _) =>
-    {
-      foreach (var t in Templates.Values.Where(t => t.IsValueCreated && t.Value.IsCompletedSuccessfully))
-        t.Value.Result.DisposeAsync().AsTask().GetAwaiter().GetResult();
-    };
+    if (Interlocked.Exchange(ref _hooked, 1) == 0)
+      AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+      {
+        foreach (var t in Templates.Values.Where(t => t.IsValueCreated && t.Value.IsCompletedSuccessfully))
+          t.Value.Result.DisposeAsync().AsTask().GetAwaiter().GetResult();
+      };
+    if (!Announced.TryAdd($"{s.Host}:{s.Port}:{s.Username}", 0)) return;
     var psql = $"psql -h {s.Host} -p {s.Port} -U {s.Username} -d postgres";
     var msg = $"TestDb run {Run}: if this run crashes, remove its leftover databases with:\n  {psql} -Atc " +
               $"\"SELECT format('DROP DATABASE %I WITH (FORCE);', datname) FROM pg_database WHERE datname LIKE 'zit\\_{Run}\\_%'\" | {psql}";
     Console.Error.WriteLine(msg);
-    try { File.WriteAllText(Path.Combine(Path.GetTempPath(), $"zit-cleanup-{Run}.txt"), msg + "\n"); }
+    try { File.AppendAllText(Path.Combine(Path.GetTempPath(), $"zit-cleanup-{Run}.txt"), msg + "\n"); }
     catch (IOException) { /* the stderr copy is enough */ }
   }
 
@@ -129,21 +160,42 @@ internal static class TestDb
     private int _dropped;
     public string Name => _target.Database!;
 
-    // Short-lived maintenance connections on the server's `postgres` database, a bounded pool.
-    public async Task<NpgsqlConnection> OpenAdmin()
+    // Short-lived maintenance connection on the server's `postgres` database.
+    // CommandTimeout 120 s: DROP DATABASE waits for a server checkpoint, which took up to 30 s on a loaded box.
+    public async Task<Admin> OpenAdmin()
     {
-      var c = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(_target.ConnectionString)
-        { Database = "postgres", MaxPoolSize = 16, Pooling = true }.ConnectionString);
-      await c.OpenAsync();
-      return c;
+      await AdminGate.WaitAsync();
+      try
+      {
+        var c = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(_target.ConnectionString)
+          { Database = "postgres", Pooling = false, CommandTimeout = 120 }.ConnectionString);
+        await c.OpenAsync();
+        return new Admin(c);
+      }
+      catch
+      {
+        AdminGate.Release();
+        throw;
+      }
     }
 
     public async ValueTask DisposeAsync()
     {
       if (Interlocked.Exchange(ref _dropped, 1) == 1) return;
-      NpgsqlConnection.ClearPool(new NpgsqlConnection(_target.ConnectionString));
       await using var admin = await OpenAdmin();
-      await Exec(admin, $"DROP DATABASE IF EXISTS {Q(Name)} WITH (FORCE)");
+      await Exec(admin.C, $"DROP DATABASE IF EXISTS {Q(Name)} WITH (FORCE)");
+    }
+  }
+
+  // An open maintenance connection; closing it gives its permit back.
+  private sealed class Admin(NpgsqlConnection c) : IAsyncDisposable
+  {
+    public NpgsqlConnection C { get; } = c;
+
+    public async ValueTask DisposeAsync()
+    {
+      try { await C.DisposeAsync(); }
+      finally { AdminGate.Release(); }
     }
   }
 

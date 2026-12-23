@@ -55,8 +55,7 @@ public class QuotaRaceTests : IAsyncLifetime
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    if (_owned != null) await _owned.DisposeAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   // The free plan's habits and skips, and the pro plan's vacation windows.

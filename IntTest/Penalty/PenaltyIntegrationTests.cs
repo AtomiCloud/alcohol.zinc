@@ -51,8 +51,7 @@ public class PenaltyIntegrationTests : IAsyncLifetime
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    if (_owned != null) await _owned.DisposeAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   // interceptor: a test's EF command interceptor, such as a barrier that forces an interleaving.

@@ -42,8 +42,7 @@ public class FriendStakeIntegrationTests : IAsyncLifetime
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    if (_owned != null) await _owned.DisposeAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   private static DateTime U(int y, int m, int d, int h, int min = 0) => new(y, m, d, h, min, 0, DateTimeKind.Utc);

@@ -31,8 +31,7 @@ public class InboxIntegrationTests : IAsyncLifetime
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    if (_owned != null) await _owned.DisposeAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   private static DateTime U(int d, int h) => new(2026, 1, d, h, 0, 0, DateTimeKind.Utc);

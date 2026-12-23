@@ -52,8 +52,7 @@ public class HabitPauseTests : IAsyncLifetime
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    if (_owned != null) await _owned.DisposeAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   // The list order (SortOrder) runs against the age, so "oldest" can't pass by list position.
