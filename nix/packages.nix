@@ -1,11 +1,11 @@
-{ pkgs, pkgs-2505, atomi }:
+{ pkgs, pkgs-2505, atomi, atomi-lint }:
 let
   all = rec {
     atomipkgs = (
       with atomi;
       rec {
 
-        dotnetlint = atomi.dotnetlint.override { dotnetPackage = nix-2505.dotnet; };
+        dotnetlint = atomi-lint.dotnetlint.override { dotnetPackage = nix-2505.dotnet; };
         helmlint = atomi.helmlint.override { helmPackage = infrautils; };
 
         inherit
