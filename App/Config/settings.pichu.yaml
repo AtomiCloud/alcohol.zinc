@@ -86,3 +86,8 @@ Subscription:
 Apple:
   Enabled: true
   ClientId: 'cloud.durian.pichu.alcohol.neon.app'
+
+# Phone pushes for the pichu apps (Firebase project durian-ci). The key comes from the environment.
+Firebase:
+  Enabled: true
+  ProjectId: 'durian-ci'

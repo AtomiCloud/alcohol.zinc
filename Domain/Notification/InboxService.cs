@@ -31,6 +31,16 @@ public class InboxService(IInboxRepository repo) : IInboxService
     return repo.Upsert(userId, record, bump, DateTime.UtcNow);
   }
 
+  public Task<Result<bool>> Rewrite(string userId, InboxNotificationRecord record)
+  {
+    var errors = new Dictionary<string, string[]>();
+    CheckText(errors, "title", record.Title, TitleMaxLength);
+    CheckText(errors, "body", record.Body, BodyMaxLength);
+    if (string.IsNullOrWhiteSpace(record.DedupeKey)) errors["dedupeKey"] = ["dedupeKey must not be empty"];
+    if (errors.Count > 0) return Task.FromResult<Result<bool>>(new InvalidRequestException(errors));
+    return repo.Rewrite(userId, record);
+  }
+
   public Task<Result<List<InboxNotificationPrincipal>>> Search(InboxSearch search)
   {
     var errors = new Dictionary<string, string[]>();

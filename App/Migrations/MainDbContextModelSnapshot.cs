@@ -1567,6 +1567,9 @@ namespace App.Migrations
                     b.Property<long>("ActivityId")
                         .HasColumnType("bigint");
 
+                    b.Property<double?>("DistanceM")
+                        .HasColumnType("double precision");
+
                     b.Property<DateTime>("FetchedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -1578,6 +1581,9 @@ namespace App.Migrations
 
                     b.Property<bool>("Manual")
                         .HasColumnType("boolean");
+
+                    b.Property<int?>("MovingTimeS")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Name")
                         .IsRequired()

@@ -29,6 +29,10 @@ public class StravaActivity
   public string SportType { get; set; } = "";
   public DateTime StartDate { get; set; }
   public bool Manual { get; set; }
+
+  // Metres and seconds; null when Strava has none.
+  public double? Distance { get; set; }
+  public int? MovingTime { get; set; }
 }
 
 // A fetched activity, cached so a day can be matched again and its owner can see which habit
@@ -40,6 +44,10 @@ public record StravaActivityRecord
   public required string SportType { get; init; }
   public required DateTime StartUtc { get; init; }
   public required bool Manual { get; init; }
+
+  // Metres and seconds, for the done notification. Null for activities cached before these were read.
+  public double? DistanceM { get; init; }
+  public int? MovingTimeS { get; init; }
 
   // The start's date in the user's timezone: the day the activity counts for.
   public required DateOnly LocalDate { get; init; }

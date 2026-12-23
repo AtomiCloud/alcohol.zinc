@@ -153,6 +153,9 @@ public static class OptionsExtensions
     // Register Sign in with Apple (token revoke on account deletion) Options
     services.RegisterOption<AppleOption>(AppleOption.Key);
 
+    // Register phone push (Firebase Cloud Messaging) Options
+    services.RegisterOption<FirebaseOption>(FirebaseOption.Key);
+
     // Register store billing (RevenueCat) Options
     services.RegisterOption<RevenueCatOption>(RevenueCatOption.Key);
 

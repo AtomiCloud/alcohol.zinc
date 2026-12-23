@@ -1,5 +1,6 @@
 using CSharp_Result;
 using Domain.Exceptions;
+using Microsoft.Extensions.Logging;
 
 namespace Domain.Device;
 
@@ -18,6 +19,25 @@ public record DevicePrincipal
   public required DeviceRecord Record { get; init; }
 }
 
+// A phone notification. Data reaches the app on tap (string values only). A phone that stays off
+// longer than Ttl never gets it.
+public record PushMessage(string Title, string Body, Dictionary<string, string> Data, TimeSpan Ttl);
+
+public enum PushResult
+{
+  Sent,
+  Unregistered // The token is dead (app removed, or signed out): drop it.
+}
+
+// Delivers to one token (Firebase Cloud Messaging).
+public interface IPushSender
+{
+  // False when pushes are not set up on this landscape: Send must not be called.
+  bool Enabled { get; }
+
+  Task<Result<PushResult>> Send(string token, PushMessage message);
+}
+
 public interface IDeviceRepository
 {
   Task<Result<DevicePrincipal>> Upsert(string userId, DeviceRecord record, DateTime nowUtc);
@@ -32,9 +52,13 @@ public interface IDeviceService
 {
   Task<Result<DevicePrincipal>> Register(string userId, DeviceRecord record);
   Task<Result<Unit?>> Unregister(string userId, string token);
+
+  // Best effort to each of the user's phones; drops tokens Firebase calls dead. Never fails: returns
+  // how many phones took it.
+  Task<int> Push(string userId, PushMessage message);
 }
 
-public class DeviceService(IDeviceRepository repo) : IDeviceService
+public class DeviceService(IDeviceRepository repo, IPushSender sender, ILogger<DeviceService> logger) : IDeviceService
 {
   public const int TokenMaxLength = 512;
   public static readonly string[] Platforms = ["ios", "android"];
@@ -52,4 +76,39 @@ public class DeviceService(IDeviceRepository repo) : IDeviceService
   }
 
   public Task<Result<Unit?>> Unregister(string userId, string token) => repo.Delete(userId, (token ?? "").Trim());
+
+  public async Task<int> Push(string userId, PushMessage message)
+  {
+    if (!sender.Enabled) return 0;
+    var sent = 0;
+    try
+    {
+      var devices = await repo.ListForUsers([userId]);
+      if (devices.IsFailure())
+      {
+        logger.LogError(devices.FailureOrDefault(), "Listing devices for push failed for UserId={UserId}", userId);
+        return 0;
+      }
+
+      foreach (var d in devices.Get())
+      {
+        var r = await sender.Send(d.Record.Token, message);
+        if (r.IsFailure())
+          logger.LogWarning(r.FailureOrDefault(), "Push to a {Platform} device of UserId={UserId} failed",
+            d.Record.Platform, userId);
+        else if (r.Get() == PushResult.Sent) sent++;
+        else
+        {
+          logger.LogInformation("Dropping a dead {Platform} push token of UserId={UserId}", d.Record.Platform, userId);
+          await repo.Delete(userId, d.Record.Token);
+        }
+      }
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "Push to UserId={UserId} threw", userId);
+    }
+
+    return sent;
+  }
 }

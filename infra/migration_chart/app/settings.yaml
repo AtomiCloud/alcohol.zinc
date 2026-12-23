@@ -208,6 +208,9 @@ HttpClient:
   REVENUECAT:
     BaseAddress: 'https://api.revenuecat.com/v1/'
     Timeout: 15
+  FCM:
+    BaseAddress: 'https://fcm.googleapis.com/'
+    Timeout: 15
 Auth:
   Enabled: true
   Management:
@@ -280,6 +283,13 @@ Apple:
   KeyId: ''
   PrivateKey: ''
   MaxAttempts: 20
+# Phone pushes through Firebase Cloud Messaging. ServiceAccountJson (the Firebase Admin SDK key
+# file's text) comes from the environment (Atomi_Firebase__ServiceAccountJson). Off, or a value
+# empty: nothing is pushed; the Inbox still gets everything.
+Firebase:
+  Enabled: false
+  ProjectId: ''
+  ServiceAccountJson: ''
 # Store billing: Apple In-App Purchase and Google Play Billing through RevenueCat. Entitlement ids
 # are the tier keys (pro, ultimate); products are Subscription.Tiers.*.StoreProductId. SecretApiKey
 # (sk_..., read access) and WebhookAuthorization (the webhook's Authorization header) come from the

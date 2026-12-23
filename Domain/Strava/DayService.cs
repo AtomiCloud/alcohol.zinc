@@ -34,6 +34,7 @@ public class StravaDayService(
   IConfigurationRepository configurations,
   ICheckSettlePolicy settlePolicy,
   IEffectiveSetup setup,
+  IStravaDoneNotifier notifier,
   ILogger<StravaDayService> logger
 ) : IStravaDayService
 {
@@ -54,24 +55,36 @@ public class StravaDayService(
       SportType = activity.SportType,
       StartUtc = start,
       Manual = activity.Manual,
+      DistanceM = activity.Distance,
+      MovingTimeS = activity.MovingTime,
       LocalDate = CheckWindow.LocalDate(start, tz)
     };
 
-    return await activities.Exclusive<Unit>(userId, async () =>
+    var changed = await activities.Exclusive<List<StravaDayChange>>(userId, async () =>
     {
       var old = (StravaActivityPrincipal?)await activities.Get(userId, activityId);
       await activities.Upsert(userId, activityId, record, now);
+      var changes = new List<StravaDayChange>();
 
       // The old day first: its habit gives the activity up before the new day claims it.
       if (old != null && old.Record.LocalDate != record.LocalDate && !Locked(old.Record.LocalDate, tz, now))
       {
         var rematched = await Reconcile(userId, old.Record.LocalDate, now);
         if (rematched.IsFailure()) return rematched;
+        changes.AddRange(rematched.Get());
       }
 
-      if (Locked(record.LocalDate, tz, now)) return new Unit();
-      return await Reconcile(userId, record.LocalDate, now);
+      if (Locked(record.LocalDate, tz, now)) return changes;
+      var matched = await Reconcile(userId, record.LocalDate, now);
+      if (matched.IsFailure()) return matched;
+      changes.AddRange(matched.Get());
+      return changes;
     });
+    if (changed.IsFailure()) return changed.FailureOrDefault();
+
+    // Outside the lock: the user's other activities need not wait for the Inbox or Firebase.
+    await notifier.Notify(userId, tz, changed.Get(), now);
+    return new Unit();
   }
 
   public async Task<Result<List<StravaDayActivity>>> ListDay(string userId, DateOnly localDate,
@@ -131,6 +144,7 @@ public class StravaDayService(
 
       pins[activityId] = new StravaAssignment(habitId, true);
       await activities.SetAssignments(userId, pins);
+      // The user is looking at the habit already: no notice.
       var reconciled = await Reconcile(userId, date, now);
       if (reconciled.IsFailure()) return reconciled.FailureOrDefault();
       return date;
@@ -190,13 +204,16 @@ public class StravaDayService(
     return new Day(open, dayActivities, state, habits);
   }
 
-  // Matches the day and moves the habits' checks to the result.
-  private async Task<Result<Unit>> Reconcile(string userId, DateOnly date, DateTime now)
+  // Matches the day and moves the habits' checks to the result. Returns each habit Strava just
+  // completed (with the activity it holds now) and each that lost its activity and stays open.
+  private async Task<Result<List<StravaDayChange>>> Reconcile(string userId, DateOnly date, DateTime now)
   {
     var day = await LoadDay(userId, date, now);
     var matched = StravaMatcher.Match(day.Open, day.Activities.Select(ToMatch).ToList());
     var wanted = matched.Where(m => m.Value != null).ToDictionary(m => m.Value!.Value, m => m.Key);
     var byId = day.Activities.ToDictionary(a => a.ActivityId);
+
+    var changes = new List<StravaDayChange>();
 
     // Every habit that loses its activity first, so the evidence is free for its new habit.
     foreach (var (habitId, (check, holds)) in day.State)
@@ -205,6 +222,7 @@ public class StravaDayService(
       if (wanted.TryGetValue(habitId, out var next) && next == current) continue;
       var reopened = await checks.Reopen(check.Id, userId, StravaProofPlugin.Key, current.ToString());
       if (reopened.IsFailure()) return reopened.FailureOrDefault();
+      if (!wanted.ContainsKey(habitId)) changes.Add(new StravaDayChange(day.Habits[habitId], date, null));
     }
 
     foreach (var (habitId, activityId) in wanted.ToList())
@@ -214,6 +232,7 @@ public class StravaDayService(
       if (settled.IsFailure()) return settled.FailureOrDefault();
       // Another writer settled the check first (e.g. Check in): the activity stays free.
       if (!settled.Get()) matched[activityId] = null;
+      else changes.Add(new StravaDayChange(day.Habits[habitId], date, byId[activityId]));
     }
 
     // A pin to a habit that no longer takes the activity (skipped, done another way, sport
@@ -226,7 +245,7 @@ public class StravaDayService(
     if (assignments.Count > 0) await activities.SetAssignments(userId, assignments);
     logger.LogInformation("Matched Strava day {Date} for UserId={UserId}: {Filled} of {Habits} habits", date, userId,
       wanted.Count, day.Open.Count);
-    return new Unit();
+    return changes;
   }
 
   // False when the check was no longer Pending, so the activity proved nothing.

@@ -4,6 +4,7 @@ using App.StartUp.Database;
 using App.Utility;
 using CSharp_Result;
 using Domain.Exceptions;
+using Domain.Notification;
 using Domain.Strava;
 using EntityFramework.Exceptions.Common;
 using Microsoft.EntityFrameworkCore;
@@ -118,6 +119,8 @@ public class StravaConnectionRepository(
         .Where(x => x.PluginKey == StravaProofPlugin.Key && habitIds.Contains(x.HabitId))
         .ExecuteDeleteAsync();
       var activities = await db.StravaActivities.Where(x => x.UserId == userId).ExecuteDeleteAsync();
+      await db.InboxNotifications.Where(x => x.UserId == userId && x.Kind == InboxKinds.StravaDone)
+        .ExecuteDeleteAsync();
       var connections = await db.StravaConnections.Where(x => x.UserId == userId).ExecuteDeleteAsync();
       await tx.CommitAsync();
 
@@ -310,6 +313,17 @@ public class StravaActivityRepository(MainDbContext db, ILogger<StravaActivityRe
   {
     try
     {
+      // Its done notice names it: that goes too.
+      var held = await db.StravaActivities.AsNoTracking()
+        .Where(x => x.ActivityId == activityId && x.HabitId != null)
+        .Select(x => new { x.UserId, HabitId = x.HabitId!.Value, x.LocalDate })
+        .ToListAsync();
+      foreach (var h in held)
+      {
+        var key = StravaDoneNotifier.DedupeKey(h.HabitId, h.LocalDate);
+        await db.InboxNotifications.Where(x => x.UserId == h.UserId && x.DedupeKey == key).ExecuteDeleteAsync();
+      }
+
       return await db.StravaActivities.Where(x => x.ActivityId == activityId).ExecuteDeleteAsync();
     }
     catch (Exception e)
@@ -324,6 +338,9 @@ public class StravaActivityRepository(MainDbContext db, ILogger<StravaActivityRe
     try
     {
       var cutoff = DateTime.SpecifyKind(cutoffUtc, DateTimeKind.Utc);
+      // The done notices show Strava data too, so they share its 7 days.
+      await db.InboxNotifications.Where(x => x.Kind == InboxKinds.StravaDone && x.CreatedAtUtc < cutoff)
+        .ExecuteDeleteAsync();
       return await db.StravaActivities.Where(x => x.FetchedAtUtc < cutoff).ExecuteDeleteAsync();
     }
     catch (Exception e)
