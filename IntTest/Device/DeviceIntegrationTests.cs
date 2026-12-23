@@ -9,25 +9,24 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace IntTest.Device;
 
-[Collection(DbIntegrationCollection.Name)]
 public class DeviceIntegrationTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed device tests.";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(DeviceIntegrationTests));
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    _owned = await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    await _db.Database.EnsureDeletedAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   // One phone, two accounts: the token follows whoever signed in last, so pushes never reach the

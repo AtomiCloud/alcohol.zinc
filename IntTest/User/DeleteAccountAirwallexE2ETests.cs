@@ -36,6 +36,7 @@ public class DeleteAccountAirwallexE2ETests : IAsyncLifetime
 {
   private const string AwxBase = "https://api-demo.airwallex.com";
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
   private bool _enabled;
   private string _awxId = "", _awxKey = "", _consentId = "", _customerId = "";
 
@@ -49,28 +50,18 @@ public class DeleteAccountAirwallexE2ETests : IAsyncLifetime
     _enabled = !string.IsNullOrWhiteSpace(host) && _awxId != "" && _awxKey != "" && _consentId != "" && _customerId != "";
     if (!_enabled) return;
 
-    var opt = new DatabaseOption
-    {
-      Host = host!,
-      Port = int.Parse(Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_PORT") ?? "55432"),
-      User = Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_USER") ?? "test",
-      Password = Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_PASS") ?? "test",
-      Database = Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_DBNAME") ?? "zinctest",
-      AutoMigrate = false,
-      Timeout = 30,
-    };
+    var conn = TestDb.ZincDeleteConn(nameof(DeleteAccountAirwallexE2ETests));
+    var opt = TestDb.Options(conn);
     var monitor = new StaticOptionsMonitor<Dictionary<string, DatabaseOption>>(
       new Dictionary<string, DatabaseOption> { [MainDbContext.Key] = opt });
     _db = new MainDbContext(monitor, NullLoggerFactory.Instance);
-    await _db.Database.EnsureDeletedAsync();
-    await _db.Database.EnsureCreatedAsync();
+    _owned = await TestDb.CreateAsync(conn);
   }
 
   public async Task DisposeAsync()
   {
     if (!_enabled) return;
-    await _db.Database.EnsureDeletedAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   [SkippableFact]

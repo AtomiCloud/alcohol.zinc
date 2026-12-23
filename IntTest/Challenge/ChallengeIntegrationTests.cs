@@ -26,12 +26,12 @@ namespace IntTest.Challenge;
 
 // Circles and challenges over a real Postgres (PENALTY_TEST_DB), driven through the real check
 // scheduler, so streaks, grace days, inbox items and slots come from real checks.
-[Collection(DbIntegrationCollection.Name)]
 public class ChallengeIntegrationTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed challenge tests.";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(ChallengeIntegrationTests));
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
 
   // Monday 1 March 2027 at noon in Singapore. Daily habit starting Thursday 4 March for 1 week.
   private static readonly DateTime Now = new(2027, 3, 1, 4, 0, 0, DateTimeKind.Utc);
@@ -50,14 +50,13 @@ public class ChallengeIntegrationTests : IAsyncLifetime
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    _owned = await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    await _db.Database.EnsureDeletedAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   private sealed class Plan(Func<int> slots) : IEntitlementService

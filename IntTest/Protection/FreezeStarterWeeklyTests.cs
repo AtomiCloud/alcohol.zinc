@@ -27,7 +27,6 @@ namespace IntTest.Protection;
 // starter-weekly-v1 (ClickUp z91464t72r) against a real Postgres (PENALTY_TEST_DB): starter
 // allowance, hard caps 0/3/5, one freeze per perfect Sunday–Saturday week, the worker, the races
 // the user's lock must serialise, and the bridge (no marker = legacy behaviour).
-[Collection(DbIntegrationCollection.Name)]
 public class FreezeStarterWeeklyTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed freeze tests.";
@@ -35,23 +34,23 @@ public class FreezeStarterWeeklyTests : IAsyncLifetime
   // The legacy base cap the stub plan reports; V2 must ignore it.
   private const int LegacyBase = 1000;
 
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(FreezeStarterWeeklyTests));
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
   private readonly List<MainDbContext> _contexts = [];
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    _owned = await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
     foreach (var c in _contexts) await c.DisposeAsync();
-    await _db.Database.EnsureDeletedAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   // ---------------------------------------------------------------------------

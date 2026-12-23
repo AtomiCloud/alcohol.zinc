@@ -13,12 +13,12 @@ namespace IntTest.Friend;
 
 // GET Friend/{userId}/today against a real Postgres: each person's counts are for their own local
 // today, friends only, counts only (no habit names or stakes reach the response).
-[Collection(DbIntegrationCollection.Name)]
 public class CircleTodayTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed circle tests.";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(CircleTodayTests));
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
 
   // 20:00 UTC on Wed 25 Nov: still the 25th in UTC, already Thu 26th in Singapore.
   private static readonly DateTime Now = new(2026, 11, 25, 20, 0, 0, DateTimeKind.Utc);
@@ -29,14 +29,13 @@ public class CircleTodayTests : IAsyncLifetime
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    _owned = await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    await _db.Database.EnsureDeletedAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   private FriendService Service() => new(new FriendRepository(_db, NullLogger<FriendRepository>.Instance), null!,

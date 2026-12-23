@@ -32,12 +32,12 @@ namespace IntTest.Subscription;
 // Habits over the plan's limit are paused when the plan drops. The shipped plans, with Free held at
 // 2 habits so the scenarios stay small whatever the shipped Free limit is.
 // Real services and repositories over Postgres (PENALTY_TEST_DB).
-[Collection(DbIntegrationCollection.Name)]
 public class HabitPauseTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed habit pause tests.";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(HabitPauseTests));
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
 
   private static readonly DateTime Now = DateTime.UtcNow;
   private static readonly DateOnly Today = DateOnly.FromDateTime(Now);
@@ -46,14 +46,13 @@ public class HabitPauseTests : IAsyncLifetime
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    _owned = await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    await _db.Database.EnsureDeletedAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   // The list order (SortOrder) runs against the age, so "oldest" can't pass by list position.

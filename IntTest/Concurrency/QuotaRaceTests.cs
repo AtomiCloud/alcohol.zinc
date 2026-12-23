@@ -38,25 +38,24 @@ namespace IntTest.Concurrency;
 // (CountGate) holds each request right after its count until all N have counted, so without the
 // user's lock they all count the same total and all write; with it, the others wait on the lock
 // before counting, and exactly one request succeeds.
-[Collection(DbIntegrationCollection.Name)]
 public class QuotaRaceTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed quota race tests.";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(QuotaRaceTests));
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    _owned = await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    await _db.Database.EnsureDeletedAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   // The free plan's habits and skips, and the pro plan's vacation windows.

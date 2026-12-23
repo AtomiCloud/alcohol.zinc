@@ -22,26 +22,25 @@ namespace IntTest.Penalty;
 
 // Penalties that could not be charged (no card: Skipped; every attempt failed: Failed) are owed until
 // the user adds or fixes their card, which re-queues them. Real Postgres (PENALTY_TEST_DB).
-[Collection(DbIntegrationCollection.Name)]
 public class OwedIntegrationTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed owed tests.";
   private const string WebhookSecret = "whsec-test";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(OwedIntegrationTests));
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    _owned = await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    await _db.Database.EnsureDeletedAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   private PenaltyRepository Repo(MainDbContext? db = null) =>

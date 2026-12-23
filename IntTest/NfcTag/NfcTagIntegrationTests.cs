@@ -25,44 +25,29 @@ namespace IntTest.NfcTag;
 // PENALTY_TEST_DB, e.g. "Host=localhost;Port=5432;Database=nfc_test;
 // Username=postgres;Password=postgres;"). Unset -> tests Skip, so the suite
 // stays green without a database.
-[Collection(DbIntegrationCollection.Name)]
 public class NfcTagIntegrationTests : IAsyncLifetime
 {
   private const string SkipReason = "NFC_TAG_TEST_DB not set; skipping DB-backed NFC tag integration test.";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("NFC_TAG_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("NFC_TAG_TEST_DB"), nameof(NfcTagIntegrationTests));
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    _owned = await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    await _db.Database.EnsureDeletedAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   private static MainDbContext NewContext(string conn)
   {
-    var parts = conn.Split(';', StringSplitOptions.RemoveEmptyEntries)
-      .Select(p => p.Split('=', 2))
-      .Where(kv => kv.Length == 2)
-      .ToDictionary(kv => kv[0].Trim().ToLowerInvariant(), kv => kv[1].Trim());
-
-    var opt = new DatabaseOption
-    {
-      Host = parts.GetValueOrDefault("host", "localhost"),
-      Port = int.TryParse(parts.GetValueOrDefault("port", "5432"), out var p) ? p : 5432,
-      Database = parts.GetValueOrDefault("database", "nfc_test"),
-      User = parts.GetValueOrDefault("username", parts.GetValueOrDefault("user", "postgres")),
-      Password = parts.GetValueOrDefault("password", "postgres"),
-      AutoMigrate = false,
-      Timeout = 30
-    };
+    var opt = TestDb.Options(conn);
     var monitor = new StaticOptionsMonitor<Dictionary<string, DatabaseOption>>(
       new Dictionary<string, DatabaseOption> { [MainDbContext.Key] = opt });
     return new MainDbContext(monitor, NullLoggerFactory.Instance);

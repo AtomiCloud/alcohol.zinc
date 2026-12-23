@@ -11,12 +11,12 @@ using Microsoft.Extensions.Options;
 namespace IntTest.Apple;
 
 // The Apple token store and revoke retry queue against a real Postgres (PENALTY_TEST_DB).
-[Collection(DbIntegrationCollection.Name)]
 public class AppleRepositoryTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed Apple tests.";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(AppleRepositoryTests));
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
 
   private static readonly Encryptor Encryptor =
     new(Options.Create(new EncryptionOption { Secret = new string('k', 32) }));
@@ -25,14 +25,13 @@ public class AppleRepositoryTests : IAsyncLifetime
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    _owned = await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    await _db.Database.EnsureDeletedAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   private AppleTokenRepository Tokens() => new(_db, Encryptor, NullLogger<AppleTokenRepository>.Instance);

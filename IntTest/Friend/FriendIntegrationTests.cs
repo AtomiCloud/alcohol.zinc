@@ -27,25 +27,24 @@ namespace IntTest.Friend;
 
 // Friends against a real Postgres (PENALTY_TEST_DB): the real FriendService over the real
 // FriendRepository, with a recording inbox standing in for IInboxService.
-[Collection(DbIntegrationCollection.Name)]
 public class FriendIntegrationTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed friend tests.";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(FriendIntegrationTests));
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    _owned = await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    await _db.Database.EnsureDeletedAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   private sealed class RecordingInbox(bool fail = false, bool throws = false) : IInboxService
@@ -361,10 +360,9 @@ public class FriendIntegrationTests : IAsyncLifetime
     bool otherDirection, bool explicitAccept)
   {
     Skip.If(_conn == null, SkipReason);
-    await using var db = PenaltyIntegrationTests.NewContext(
-      string.Join(';', _conn!.Split(';').Where(p => !p.Trim().StartsWith("Database=", StringComparison.OrdinalIgnoreCase)))
-      + ";Database=friends_occurrence_migrate_test");
-    await db.Database.EnsureDeletedAsync();
+    var conn = TestDb.Scope(_conn, "friends_occurrence_migrate_test")!;
+    await using var db = PenaltyIntegrationTests.NewContext(conn);
+    var owned = await TestDb.CreateEmptyAsync(conn);
     try
     {
       var migrator = db.GetInfrastructure().GetRequiredService<IMigrator>();
@@ -408,7 +406,7 @@ public class FriendIntegrationTests : IAsyncLifetime
     }
     finally
     {
-      await db.Database.EnsureDeletedAsync();
+      await TestDb.DisposeAsync(owned, db);
     }
   }
 
@@ -765,10 +763,9 @@ public class FriendIntegrationTests : IAsyncLifetime
   public async Task Migration_KeepsEachUsersOldestInvite_ThenOnlyOne()
   {
     Skip.If(_conn == null, SkipReason);
-    await using var db = PenaltyIntegrationTests.NewContext(
-      string.Join(';', _conn!.Split(';').Where(p => !p.Trim().StartsWith("Database=", StringComparison.OrdinalIgnoreCase)))
-      + ";Database=friends_migrate_test");
-    await db.Database.EnsureDeletedAsync();
+    var conn = TestDb.Scope(_conn, "friends_migrate_test")!;
+    await using var db = PenaltyIntegrationTests.NewContext(conn);
+    var owned = await TestDb.CreateEmptyAsync(conn);
     try
     {
       var migrator = db.GetInfrastructure().GetRequiredService<IMigrator>();
@@ -792,7 +789,7 @@ public class FriendIntegrationTests : IAsyncLifetime
     }
     finally
     {
-      await db.Database.EnsureDeletedAsync();
+      await TestDb.DisposeAsync(owned, db);
     }
   }
 

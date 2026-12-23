@@ -10,25 +10,24 @@ namespace IntTest.Charity;
 
 // Charity search pages in a stable order (name, then Id), so the app's pages never repeat or miss
 // a charity and the same query returns the same list. Real Postgres (PENALTY_TEST_DB).
-[Collection(DbIntegrationCollection.Name)]
 public class CharitySearchIntegrationTests : IAsyncLifetime
 {
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed charity search tests.";
-  private readonly string? _conn = Environment.GetEnvironmentVariable("PENALTY_TEST_DB");
+  private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(CharitySearchIntegrationTests));
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await _db.Database.EnsureCreatedAsync();
+    _owned = await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    await _db.Database.EnsureDeletedAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   private CharityRepository Repo() => new(_db, NullLogger<CharityRepository>.Instance);

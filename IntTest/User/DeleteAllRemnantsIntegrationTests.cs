@@ -37,6 +37,7 @@ namespace IntTest.User;
 public class DeleteAllRemnantsIntegrationTests : IAsyncLifetime
 {
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
   private StaticOptionsMonitor<Dictionary<string, DatabaseOption>> _monitor = null!;
   private bool _enabled;
 
@@ -46,28 +47,18 @@ public class DeleteAllRemnantsIntegrationTests : IAsyncLifetime
     _enabled = !string.IsNullOrWhiteSpace(host);
     if (!_enabled) return;
 
-    var opt = new DatabaseOption
-    {
-      Host = host!,
-      Port = int.Parse(Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_PORT") ?? "55432"),
-      User = Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_USER") ?? "test",
-      Password = Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_PASS") ?? "test",
-      Database = Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_DBNAME") ?? "zinctest",
-      AutoMigrate = false,
-      Timeout = 30,
-    };
+    var conn = TestDb.ZincDeleteConn(nameof(DeleteAllRemnantsIntegrationTests));
+    var opt = TestDb.Options(conn);
     _monitor = new StaticOptionsMonitor<Dictionary<string, DatabaseOption>>(
       new Dictionary<string, DatabaseOption> { [MainDbContext.Key] = opt });
     _db = new MainDbContext(_monitor, NullLoggerFactory.Instance);
-    await _db.Database.EnsureDeletedAsync();
-    await _db.Database.EnsureCreatedAsync();
+    _owned = await TestDb.CreateAsync(conn);
   }
 
   public async Task DisposeAsync()
   {
     if (!_enabled) return;
-    await _db.Database.EnsureDeletedAsync();
-    await _db.DisposeAsync();
+    await TestDb.DisposeAsync(_owned, _db);
   }
 
   [SkippableFact]
