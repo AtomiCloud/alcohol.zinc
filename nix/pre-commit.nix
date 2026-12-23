@@ -15,6 +15,8 @@ pre-commit-lib.run {
         "infra/.*chart.*/templates/.*(yaml|yml)"
         "infra/.*chart.*/.*(MD|md)"
         ".*(Changelog|README).+(MD|md)"
+        # Installed into Logto byte for byte; keep the approved files as is.
+        "App/Templates/Logto/.*"
       ];
     };
 
