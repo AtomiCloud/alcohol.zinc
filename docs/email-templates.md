@@ -27,15 +27,24 @@ does not send them. The approved templates (look B) live in
 - `<UsageType>.html`, one per Logto usage type: `SignIn`, `Register`,
   `ForgotPassword`, `OrganizationInvitation`, `Generic`,
   `UserPermissionValidation`, `BindNewIdentifier`, `MfaVerification` and
-  `BindMfa`. Each file is the whole email. Its only placeholder is `{{code}}`.
+  `BindMfa`. Each file is the whole email. It has 2 placeholders:
+  `{{code}}`, which Logto fills in, and `{{assetBase}}`, which the install
+  script fills in per landscape.
 - `subjects.json`: the subject for each usage type (plus the copy used in the
   mockups).
 
-The emails load `wisp-nap.png` and `gaegu-lazytax.woff2` from
-`https://lazytax.club/images/email/`, served by argon on raichu
-(`public/images/email/`). Without the picture or the font the email still
-reads well. The font needs `Access-Control-Allow-Origin: *` (argon's
-`public/_headers`).
+The emails load `wisp-nap.png` and `gaegu-lazytax.woff2` from that
+landscape's argon (`public/images/email/`), so the argon version that has them
+must be deployed there first:
+
+| Landscape | `{{assetBase}}`                                                   |
+| --------- | ----------------------------------------------------------------- |
+| pichu     | `https://argon-alcohol-pichu.kirinnee.workers.dev/images/email`   |
+| pikachu   | `https://argon-alcohol-pikachu.kirinnee.workers.dev/images/email` |
+| raichu    | `https://lazytax.club/images/email`                               |
+
+Without the picture or the font the email still reads well. The font needs
+`Access-Control-Allow-Origin: *` (argon's `public/_headers`).
 
 These files are **not installed by a Zinc deployment**. They are the source of
 truth; Logto keeps its own copy in the connector's configuration.
@@ -48,7 +57,8 @@ config holds the SES keys, `region`, `emailAddress` (the From address),
 `configurationSetName` and `templates`. Each template is
 `{ usageType, subject, content }`. The connector always sends `content` as HTML
 and has no `contentType` field. The From address is used as is, so a sender
-name needs the `Name <address>` form.
+name needs the `Name <address>` form. Pichu uses
+`LazyTax <noreply@auth.lazytax.club>`.
 
 Logto's own email templates (`/api/email-templates`) win over the connector's.
 Keep that list empty, or update it too.
@@ -79,10 +89,12 @@ Do one landscape at a time, with approval. Back up the current templates first.
    ```
 
 3. Replace only `config.templates`, keeping every other config field, then
-   read the connector again and compare:
+   read the connector again and compare. The script fills in `{{assetBase}}`
+   for the landscape and stops if any placeholder other than `{{code}}` is
+   left:
 
    ```bash
-   scripts/logto/email-templates.sh connector.json > patch.json
+   scripts/logto/email-templates.sh pichu connector.json > patch.json
    curl -s -X PATCH -H "Authorization: Bearer $TOKEN" \
      -H 'Content-Type: application/json' --data @patch.json \
      "$L/api/connectors/kiugkn7j7xor" > /dev/null
