@@ -46,7 +46,7 @@ public class PlanLimitTests : IAsyncLifetime
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    await _db.Database.EnsureDeletedAsync();
+    await TestDb.DropAsync(_db);
     await _db.DisposeAsync();
   }
 

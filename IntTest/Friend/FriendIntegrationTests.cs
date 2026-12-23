@@ -43,7 +43,7 @@ public class FriendIntegrationTests : IAsyncLifetime
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    await _db.Database.EnsureDeletedAsync();
+    await TestDb.DropAsync(_db);
     await _db.DisposeAsync();
   }
 
@@ -360,9 +360,9 @@ public class FriendIntegrationTests : IAsyncLifetime
     bool otherDirection, bool explicitAccept)
   {
     Skip.If(_conn == null, SkipReason);
-    await using var db = PenaltyIntegrationTests.NewContext(
-      TestDb.Scope(_conn, "friends_occurrence_migrate_test")!);
-    await db.Database.EnsureDeletedAsync();
+    var conn = TestDb.Scope(_conn, "friends_occurrence_migrate_test")!;
+    await using var db = PenaltyIntegrationTests.NewContext(conn);
+    await TestDb.CreateEmptyAsync(conn);
     try
     {
       var migrator = db.GetInfrastructure().GetRequiredService<IMigrator>();
@@ -406,7 +406,7 @@ public class FriendIntegrationTests : IAsyncLifetime
     }
     finally
     {
-      await db.Database.EnsureDeletedAsync();
+      await TestDb.DropAsync(db);
     }
   }
 
@@ -763,9 +763,9 @@ public class FriendIntegrationTests : IAsyncLifetime
   public async Task Migration_KeepsEachUsersOldestInvite_ThenOnlyOne()
   {
     Skip.If(_conn == null, SkipReason);
-    await using var db = PenaltyIntegrationTests.NewContext(
-      TestDb.Scope(_conn, "friends_migrate_test")!);
-    await db.Database.EnsureDeletedAsync();
+    var conn = TestDb.Scope(_conn, "friends_migrate_test")!;
+    await using var db = PenaltyIntegrationTests.NewContext(conn);
+    await TestDb.CreateEmptyAsync(conn);
     try
     {
       var migrator = db.GetInfrastructure().GetRequiredService<IMigrator>();
@@ -789,7 +789,7 @@ public class FriendIntegrationTests : IAsyncLifetime
     }
     finally
     {
-      await db.Database.EnsureDeletedAsync();
+      await TestDb.DropAsync(db);
     }
   }
 

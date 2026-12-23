@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using App.StartUp.Options;
@@ -12,164 +11,165 @@ namespace IntTest;
 // One throwaway database per DB-backed test class, all on the SAME Postgres server, so classes run side by
 // side (xUnit's default) instead of one at a time.
 //
-//   * Scope(conn, label) gives a class its own database NAME on the server named by the env connection string
-//     (PENALTY_TEST_DB / NFC_TAG_TEST_DB / ROUTINE_TEST_DB / ZINC_DELETE_TEST_*). The name is unique per test
-//     process, so two runs against one server do not collide either.
-//   * CreateAsync(conn) makes that database fresh for ONE test: a clone of a template whose schema was built
-//     once per process (EnsureCreated of the real MainDbContext). Each test still gets an empty, fully created
-//     schema, and still drops it in DisposeAsync; only the repeated schema DDL is gone.
-//   * Cleanup: every database made by this process is dropped when the process exits, whether tests passed or
-//     failed. After a hard kill, the next run drops the leftovers of dead processes of this machine.
-//
-// Name shape: zit_<machine hash>_<pid>_<label>. A class that needs a database of its own beyond the one it is
-// scoped to (e.g. a migration test) calls Scope again with a new label.
+//   * Scope(conn, label) / Name(label) give a class its own database NAME: zit_<random run id>_<label>. The run
+//     id is random per test process (80 bits), so names never collide with another run or with anything else.
+//   * CreateAsync(conn) makes that database for ONE test as a clone of a template whose schema is built once per
+//     process. It never drops anything first: if the name already exists, creation fails. A database is
+//     recorded (with its exact server) only after its creation succeeded.
+//   * Cleanup drops only recorded databases, on the server they were made on, when the process exits. A crash
+//     can leave databases behind; the command that removes exactly this run's leftovers is printed (and saved
+//     to a file) before the first database is made.
 internal static class TestDb
 {
-  private const string Prefix = "zit_";
-  private static readonly string Machine = Hash(Environment.MachineName)[..4];
-  private static readonly string Owner = $"{Machine}_{Environment.ProcessId}";
-  private static readonly ConcurrentDictionary<string, byte> Made = new();
+  private static readonly string Run = Guid.NewGuid().ToString("N")[..20];
+  private static readonly ConcurrentDictionary<string, (string Server, string Admin)> Made = new(); // database -> server identity + admin conn
   private static readonly ConcurrentDictionary<string, Lazy<Task<string>>> Templates = new();
-  private static readonly ConcurrentDictionary<string, Lazy<Task>> Swept = new();
-  private static int _exitHooked;
+  private static int _hooked;
 
-  public static string? Scope(string? conn, string label)
-  {
-    if (conn == null) return null;
-    return new NpgsqlConnectionStringBuilder(conn) { Database = Name(label) }.ConnectionString;
-  }
+  public static string? Scope(string? conn, string label) =>
+    conn == null ? null : new NpgsqlConnectionStringBuilder(conn) { Database = Name(label) }.ConnectionString;
 
   public static string Name(string label)
   {
     var clean = new string(label.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_').ToArray());
-    // Postgres identifiers are 63 bytes; keep the unique part and shorten the label, with a hash so that two
-    // long labels sharing a start still differ.
-    var head = $"{Prefix}{Owner}_";
-    var room = 63 - head.Length;
-    if (clean.Length > room) clean = clean[..(room - 9)] + "_" + Hash(label)[..8];
-    var name = head + clean;
-    HookExit();
-    Made[name] = 0;
-    return name;
+    // Postgres names stop at 63 bytes; a label that was cut or rewritten gets a hash so two labels cannot collide.
+    if (clean.Length > 36 || clean != label.ToLowerInvariant()) clean = clean[..Math.Min(clean.Length, 25)] + "_" + Hash(label);
+    return $"zit_{Run}_{clean}";
   }
 
-  public static string Conn(DatabaseOption o) =>
+  // The ONE place a connection string becomes settings: parsed by Npgsql, nothing is split by hand.
+  public static DatabaseOption Options(string conn)
+  {
+    var b = new NpgsqlConnectionStringBuilder(conn);
+    return new DatabaseOption
+    {
+      Host = b.Host!, Port = b.Port, Database = b.Database!, User = b.Username!, Password = b.Password!,
+      AutoMigrate = false, Timeout = 30
+    };
+  }
+
+  // The ZINC_DELETE_TEST_* server (same defaults as before), with a database of this run.
+  public static string ZincDeleteConn(string label) =>
     new NpgsqlConnectionStringBuilder
     {
-      Host = o.Host, Port = o.Port, Username = o.User, Password = o.Password, Database = o.Database
+      Host = Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_DB")!,
+      Port = int.Parse(Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_PORT") ?? "55432"),
+      Username = Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_USER") ?? "test",
+      Password = Environment.GetEnvironmentVariable("ZINC_DELETE_TEST_PASS") ?? "test",
+      Database = Name(label)
     }.ConnectionString;
 
   // A fresh database with the full schema, for the database named in conn.
   public static async Task CreateAsync(string conn)
   {
     var target = new NpgsqlConnectionStringBuilder(conn);
-    await SweepOnce(target);
-    var template = await Template(target);
-    await using var admin = await OpenAdmin(target);
-    await Exec(admin, $"DROP DATABASE IF EXISTS {Q(target.Database!)} WITH (FORCE)");
-    await Exec(admin, $"CREATE DATABASE {Q(target.Database!)} TEMPLATE {Q(template)}");
+    var template = await Templates.GetOrAdd(Key(target),
+      _ => new Lazy<Task<string>>(() => BuildTemplate(target))).Value;
+    await Make(target, target.Database!, template);
   }
 
-  private static Task<string> Template(NpgsqlConnectionStringBuilder target)
+  // An empty database (no schema) for a test that builds its own, e.g. by migrating.
+  public static Task CreateEmptyAsync(string conn)
   {
-    var key = $"{target.Host}:{target.Port}:{target.Username}";
-    return Templates.GetOrAdd(key, _ => new Lazy<Task<string>>(() => BuildTemplate(target))).Value;
+    var target = new NpgsqlConnectionStringBuilder(conn);
+    return Make(target, target.Database!, null);
   }
+
+  private static string Key(NpgsqlConnectionStringBuilder t) => $"{t.Host!.ToLowerInvariant()}:{t.Port}:{t.Username}";
+
+  private static string Hash(string s) =>
+    Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s)))[..10].ToLowerInvariant();
 
   // The schema is created once, with the real MainDbContext model, in a database nobody connects to afterwards.
   private static async Task<string> BuildTemplate(NpgsqlConnectionStringBuilder target)
   {
-    var name = Name($"tpl_{target.Port}");
+    var name = Name("tpl_" + Hash(Key(target)));
+    await Make(target, name, null);
     var own = new NpgsqlConnectionStringBuilder(target.ConnectionString) { Database = name };
-    await using (var admin = await OpenAdmin(target))
-    {
-      await Exec(admin, $"DROP DATABASE IF EXISTS {Q(name)} WITH (FORCE)");
-      await Exec(admin, $"CREATE DATABASE {Q(name)}");
-    }
     await using (var db = PenaltyIntegrationTests.NewContext(own.ConnectionString))
     {
       await db.Database.EnsureCreatedAsync();
       NpgsqlConnection.ClearPool((NpgsqlConnection)db.Database.GetDbConnection());
     }
-    await using (var admin = await OpenAdmin(target))
+    await using var admin = await Open(target);
+    // Clone-source rule: no session may be connected to the template. Wait (deadline, not a retry of a test).
+    var deadline = DateTime.UtcNow.AddSeconds(30);
+    while (await Count(admin, name) > 0)
     {
-      // Clone-source rule: no session may be connected to the template. Wait for the server to drop ours
-      // (a deadline, not a retry of any test), then forbid new connections.
-      var deadline = DateTime.UtcNow.AddSeconds(30);
-      while (await Scalar(admin, "SELECT count(*) FROM pg_stat_activity WHERE datname = @n", ("n", name)) > 0)
-      {
-        if (DateTime.UtcNow > deadline) throw new TimeoutException($"sessions stayed connected to template {name}");
-        await Task.Delay(20);
-      }
-      await Exec(admin, $"ALTER DATABASE {Q(name)} WITH ALLOW_CONNECTIONS false");
+      if (DateTime.UtcNow > deadline) throw new TimeoutException($"sessions stayed connected to template {name}");
+      await Task.Delay(20);
     }
+    await Exec(admin, $"ALTER DATABASE {Q(name)} WITH ALLOW_CONNECTIONS false");
     return name;
   }
 
-  // Drop databases that a killed run of this machine left behind (owner process no longer exists).
-  private static Task SweepOnce(NpgsqlConnectionStringBuilder target)
+  // Plain CREATE DATABASE (fails when the name exists); recorded only after it worked.
+  private static async Task Make(NpgsqlConnectionStringBuilder server, string name, string? template)
   {
-    var key = $"{target.Host}:{target.Port}:{target.Username}";
-    return Swept.GetOrAdd(key, _ => new Lazy<Task>(async () =>
+    await using (var admin = await Open(server))
     {
-      await using var admin = await OpenAdmin(target);
-      var names = new List<string>();
-      await using (var cmd = new NpgsqlCommand("SELECT datname FROM pg_database WHERE datname LIKE 'zit\\_%'", admin))
-      await using (var r = await cmd.ExecuteReaderAsync())
-        while (await r.ReadAsync()) names.Add(r.GetString(0));
-      foreach (var n in names)
-      {
-        var p = n.Split('_');
-        if (p.Length < 4 || p[1] != Machine || !int.TryParse(p[2], out var pid) || pid == Environment.ProcessId) continue;
-        if (Alive(pid)) continue;
-        await Exec(admin, $"DROP DATABASE IF EXISTS {Q(n)} WITH (FORCE)");
-      }
-    })).Value;
+      Announce(server);
+      await Exec(admin, $"CREATE DATABASE {Q(name)}" + (template == null ? "" : $" TEMPLATE {Q(template)}"));
+    }
+    Made[name] = (Key(server), Admin(server).ConnectionString);
   }
 
-  private static bool Alive(int pid)
+  // The only disposal: drops the database of db if THIS run created it, on that very server, closes its pool
+  // first, and forgets it after the drop worked. A database this run did not create is never touched.
+  public static async Task DropAsync(DbContext? db)
   {
-    try { using var _ = Process.GetProcessById(pid); return true; }
-    catch (ArgumentException) { return false; }
+    var conn = db?.Database.GetConnectionString();
+    if (conn == null) return;
+    var target = new NpgsqlConnectionStringBuilder(conn);
+    var name = target.Database!;
+    if (!Made.TryGetValue(name, out var made) || made.Server != Key(target)) return;
+    await db!.Database.CloseConnectionAsync();
+    NpgsqlConnection.ClearPool((NpgsqlConnection)db.Database.GetDbConnection());
+    await using (var admin = new NpgsqlConnection(made.Admin))
+    {
+      await admin.OpenAsync();
+      await Exec(admin, $"DROP DATABASE IF EXISTS {Q(name)} WITH (FORCE)");
+    }
+    Made.TryRemove(name, out _);
   }
 
-  private static void HookExit()
+  // Printed once, before anything is created: how to remove what a crashed run of this process leaves.
+  private static void Announce(NpgsqlConnectionStringBuilder s)
   {
-    if (Interlocked.Exchange(ref _exitHooked, 1) == 1) return;
+    if (Interlocked.Exchange(ref _hooked, 1) == 1) return;
     AppDomain.CurrentDomain.ProcessExit += (_, _) => DropAll();
+    var cmd = $"psql -h {s.Host} -p {s.Port} -U {s.Username} -d postgres -Atc " +
+              $"\"SELECT format('DROP DATABASE %I WITH (FORCE);', datname) FROM pg_database WHERE datname LIKE 'zit\\_{Run}\\_%'\" | " +
+              $"psql -h {s.Host} -p {s.Port} -U {s.Username} -d postgres";
+    var msg = $"TestDb run {Run}: if this run crashes, remove its leftover databases with:\n  {cmd}";
+    Console.Error.WriteLine(msg);
+    try { File.WriteAllText(Path.Combine(Path.GetTempPath(), $"zit-cleanup-{Run}.txt"), msg + "\n"); }
+    catch (IOException) { /* the stderr copy is enough */ }
   }
 
   private static void DropAll()
   {
-    // Servers seen by this process: one admin connection each, built from the templates' keys is not enough
-    // (Scope may name databases never created), so use the last known endpoint per key.
-    foreach (var s in Servers.Values)
-    {
+    foreach (var (name, (_, admin)) in Made)
       try
       {
-        using var admin = new NpgsqlConnection(Admin(s).ConnectionString);
-        admin.Open();
-        foreach (var n in Made.Keys)
-          using (var cmd = new NpgsqlCommand($"DROP DATABASE IF EXISTS {Q(n)} WITH (FORCE)", admin))
-            cmd.ExecuteNonQuery();
+        using var c = new NpgsqlConnection(admin);
+        c.Open();
+        using var cmd = new NpgsqlCommand($"DROP DATABASE IF EXISTS {Q(name)} WITH (FORCE)", c);
+        cmd.ExecuteNonQuery();
       }
-      catch (Exception e) { Console.Error.WriteLine($"TestDb cleanup failed: {e.Message}"); }
-    }
+      catch (Exception e) { Console.Error.WriteLine($"TestDb: could not drop {name}: {e.Message}"); }
   }
 
-  private static readonly ConcurrentDictionary<string, NpgsqlConnectionStringBuilder> Servers = new();
+  // Short-lived maintenance connections with a bounded pool (one per concurrent class at most).
+  private static NpgsqlConnectionStringBuilder Admin(NpgsqlConnectionStringBuilder t) =>
+    new(t.ConnectionString) { Database = "postgres", MaxPoolSize = 16, Pooling = true };
 
-  private static async Task<NpgsqlConnection> OpenAdmin(NpgsqlConnectionStringBuilder target)
+  private static async Task<NpgsqlConnection> Open(NpgsqlConnectionStringBuilder t)
   {
-    Servers[$"{target.Host}:{target.Port}:{target.Username}"] = target;
-    var c = new NpgsqlConnection(Admin(target).ConnectionString);
+    var c = new NpgsqlConnection(Admin(t).ConnectionString);
     await c.OpenAsync();
     return c;
   }
-
-  // Short-lived maintenance connections: a small pool so 16 classes never hold 16 admin sessions.
-  private static NpgsqlConnectionStringBuilder Admin(NpgsqlConnectionStringBuilder t) =>
-    new(t.ConnectionString) { Database = "postgres", MaxPoolSize = 4, Pooling = true };
 
   private static async Task Exec(NpgsqlConnection c, string sql)
   {
@@ -177,15 +177,12 @@ internal static class TestDb
     await cmd.ExecuteNonQueryAsync();
   }
 
-  private static async Task<long> Scalar(NpgsqlConnection c, string sql, (string, string) arg)
+  private static async Task<long> Count(NpgsqlConnection c, string db)
   {
-    await using var cmd = new NpgsqlCommand(sql, c);
-    cmd.Parameters.AddWithValue(arg.Item1, arg.Item2);
+    await using var cmd = new NpgsqlCommand("SELECT count(*) FROM pg_stat_activity WHERE datname = @n", c);
+    cmd.Parameters.AddWithValue("n", db);
     return (long)(await cmd.ExecuteScalarAsync())!;
   }
 
   private static string Q(string id) => "\"" + id.Replace("\"", "\"\"") + "\"";
-
-  private static string Hash(string s) =>
-    Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s))).ToLowerInvariant();
 }

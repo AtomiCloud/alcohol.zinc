@@ -50,28 +50,14 @@ public class PenaltyIntegrationTests : IAsyncLifetime
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    await _db.Database.EnsureDeletedAsync();
+    await TestDb.DropAsync(_db);
     await _db.DisposeAsync();
   }
 
   // interceptor: a test's EF command interceptor, such as a barrier that forces an interleaving.
   internal static MainDbContext NewContext(string conn, IInterceptor? interceptor = null)
   {
-    var parts = conn.Split(';', StringSplitOptions.RemoveEmptyEntries)
-      .Select(p => p.Split('=', 2))
-      .Where(kv => kv.Length == 2)
-      .ToDictionary(kv => kv[0].Trim().ToLowerInvariant(), kv => kv[1].Trim());
-
-    var opt = new DatabaseOption
-    {
-      Host = parts.GetValueOrDefault("host", "localhost"),
-      Port = int.TryParse(parts.GetValueOrDefault("port", "5432"), out var p) ? p : 5432,
-      Database = parts.GetValueOrDefault("database", "penalty_test"),
-      User = parts.GetValueOrDefault("username", parts.GetValueOrDefault("user", "postgres")),
-      Password = parts.GetValueOrDefault("password", "postgres"),
-      AutoMigrate = false,
-      Timeout = 30
-    };
+    var opt = TestDb.Options(conn);
     var monitor = new StaticOptionsMonitor<Dictionary<string, DatabaseOption>>(
       new Dictionary<string, DatabaseOption> { [MainDbContext.Key] = opt });
     return interceptor == null

@@ -49,7 +49,7 @@ public class FreezeStarterWeeklyTests : IAsyncLifetime
   {
     if (_conn == null) return;
     foreach (var c in _contexts) await c.DisposeAsync();
-    await _db.Database.EnsureDeletedAsync();
+    await TestDb.DropAsync(_db);
     await _db.DisposeAsync();
   }
 
