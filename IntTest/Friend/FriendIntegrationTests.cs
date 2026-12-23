@@ -32,18 +32,19 @@ public class FriendIntegrationTests : IAsyncLifetime
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed friend tests.";
   private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(FriendIntegrationTests));
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await TestDb.CreateAsync(_conn);
+    _owned = await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    await TestDb.DropAsync(_db);
+    if (_owned != null) await _owned.DisposeAsync();
     await _db.DisposeAsync();
   }
 
@@ -362,7 +363,7 @@ public class FriendIntegrationTests : IAsyncLifetime
     Skip.If(_conn == null, SkipReason);
     var conn = TestDb.Scope(_conn, "friends_occurrence_migrate_test")!;
     await using var db = PenaltyIntegrationTests.NewContext(conn);
-    await TestDb.CreateEmptyAsync(conn);
+    var owned = await TestDb.CreateEmptyAsync(conn);
     try
     {
       var migrator = db.GetInfrastructure().GetRequiredService<IMigrator>();
@@ -406,7 +407,7 @@ public class FriendIntegrationTests : IAsyncLifetime
     }
     finally
     {
-      await TestDb.DropAsync(db);
+      await owned.DisposeAsync();
     }
   }
 
@@ -765,7 +766,7 @@ public class FriendIntegrationTests : IAsyncLifetime
     Skip.If(_conn == null, SkipReason);
     var conn = TestDb.Scope(_conn, "friends_migrate_test")!;
     await using var db = PenaltyIntegrationTests.NewContext(conn);
-    await TestDb.CreateEmptyAsync(conn);
+    var owned = await TestDb.CreateEmptyAsync(conn);
     try
     {
       var migrator = db.GetInfrastructure().GetRequiredService<IMigrator>();
@@ -789,7 +790,7 @@ public class FriendIntegrationTests : IAsyncLifetime
     }
     finally
     {
-      await TestDb.DropAsync(db);
+      await owned.DisposeAsync();
     }
   }
 

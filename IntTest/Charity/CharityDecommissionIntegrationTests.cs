@@ -35,6 +35,7 @@ namespace IntTest.Charity;
 public class CharityDecommissionIntegrationTests : IAsyncLifetime
 {
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
   private StaticOptionsMonitor<Dictionary<string, DatabaseOption>> _monitor = null!;
   private bool _enabled;
 
@@ -49,13 +50,13 @@ public class CharityDecommissionIntegrationTests : IAsyncLifetime
     _monitor = new StaticOptionsMonitor<Dictionary<string, DatabaseOption>>(
       new Dictionary<string, DatabaseOption> { [MainDbContext.Key] = opt });
     _db = new MainDbContext(_monitor, NullLoggerFactory.Instance);
-    await TestDb.CreateAsync(conn);
+    _owned = await TestDb.CreateAsync(conn);
   }
 
   public async Task DisposeAsync()
   {
     if (!_enabled) return;
-    await TestDb.DropAsync(_db);
+    if (_owned != null) await _owned.DisposeAsync();
     await _db.DisposeAsync();
   }
 

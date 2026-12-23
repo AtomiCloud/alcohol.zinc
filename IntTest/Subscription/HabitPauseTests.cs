@@ -37,6 +37,7 @@ public class HabitPauseTests : IAsyncLifetime
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed habit pause tests.";
   private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(HabitPauseTests));
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
 
   private static readonly DateTime Now = DateTime.UtcNow;
   private static readonly DateOnly Today = DateOnly.FromDateTime(Now);
@@ -45,13 +46,13 @@ public class HabitPauseTests : IAsyncLifetime
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await TestDb.CreateAsync(_conn);
+    _owned = await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    await TestDb.DropAsync(_db);
+    if (_owned != null) await _owned.DisposeAsync();
     await _db.DisposeAsync();
   }
 

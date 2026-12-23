@@ -39,18 +39,19 @@ public class PenaltyIntegrationTests : IAsyncLifetime
   private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed penalty integration test.";
   private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(PenaltyIntegrationTests));
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = NewContext(_conn);
-    await TestDb.CreateAsync(_conn);
+    _owned = await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
-    await TestDb.DropAsync(_db);
+    if (_owned != null) await _owned.DisposeAsync();
     await _db.DisposeAsync();
   }
 

@@ -36,6 +36,7 @@ public class DeleteAccountAirwallexE2ETests : IAsyncLifetime
 {
   private const string AwxBase = "https://api-demo.airwallex.com";
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
   private bool _enabled;
   private string _awxId = "", _awxKey = "", _consentId = "", _customerId = "";
 
@@ -54,13 +55,13 @@ public class DeleteAccountAirwallexE2ETests : IAsyncLifetime
     var monitor = new StaticOptionsMonitor<Dictionary<string, DatabaseOption>>(
       new Dictionary<string, DatabaseOption> { [MainDbContext.Key] = opt });
     _db = new MainDbContext(monitor, NullLoggerFactory.Instance);
-    await TestDb.CreateAsync(conn);
+    _owned = await TestDb.CreateAsync(conn);
   }
 
   public async Task DisposeAsync()
   {
     if (!_enabled) return;
-    await TestDb.DropAsync(_db);
+    if (_owned != null) await _owned.DisposeAsync();
     await _db.DisposeAsync();
   }
 

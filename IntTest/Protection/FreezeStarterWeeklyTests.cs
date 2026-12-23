@@ -36,20 +36,21 @@ public class FreezeStarterWeeklyTests : IAsyncLifetime
 
   private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(FreezeStarterWeeklyTests));
   private MainDbContext _db = null!;
+  private IAsyncDisposable? _owned;
   private readonly List<MainDbContext> _contexts = [];
 
   public async Task InitializeAsync()
   {
     if (_conn == null) return;
     _db = PenaltyIntegrationTests.NewContext(_conn);
-    await TestDb.CreateAsync(_conn);
+    _owned = await TestDb.CreateAsync(_conn);
   }
 
   public async Task DisposeAsync()
   {
     if (_conn == null) return;
     foreach (var c in _contexts) await c.DisposeAsync();
-    await TestDb.DropAsync(_db);
+    if (_owned != null) await _owned.DisposeAsync();
     await _db.DisposeAsync();
   }
 
