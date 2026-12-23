@@ -1,3 +1,16 @@
+## [1.62.2](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.62.1...v1.62.2) (2026-12-23)
+
+
+### 📜 Documentation 📜
+
+* fill the Logto email asset base per landscape ([5c4680e](https://github.com/AtomiCloud/alcohol.zinc/commit/5c4680e7df5f3693bd78598f11be0e53784dc418))
+* keep the Logto sign-in emails in zinc ([211f8d3](https://github.com/AtomiCloud/alcohol.zinc/commit/211f8d355598e6297852ceb365e007cfdca88ca6))
+
+
+### 🐛 Bug Fixes 🐛
+
+* put the code in the Logto email subject and move the footer ([984dc9f](https://github.com/AtomiCloud/alcohol.zinc/commit/984dc9fba462848c19015eb0e10abbd434f41b25))
+
 ## [1.62.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.62.0...v1.62.1) (2026-12-22)
 
 
