@@ -302,10 +302,17 @@ public class PenaltyRepository(MainDbContext db, ILogger<PenaltyRepository> logg
     try
     {
       var now = DateTime.UtcNow;
-      var updated = await this.UpdateUnlessFinal(id, s => s
-        .SetProperty(x => x.Status, (int)PenaltyStatus.Failed)
-        .SetProperty(x => x.LastError, error)
-        .SetProperty(x => x.UpdatedAt, now));
+      // An already-Failed row is left alone, so its failure email goes out once.
+      var updated = await db.Penalties
+        .Where(x => x.Id == id
+                    && x.Status != (int)PenaltyStatus.Charged
+                    && x.Status != (int)PenaltyStatus.Held
+                    && x.Status != (int)PenaltyStatus.Failed)
+        .ExecuteUpdateAsync(s => s
+          .SetProperty(x => x.Status, (int)PenaltyStatus.Failed)
+          .SetProperty(x => x.LastError, error)
+          .SetProperty(x => x.UpdatedAt, now));
+      this.ForgetTracked(id);
       return updated > 0;
     }
     catch (Exception e)

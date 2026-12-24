@@ -8,7 +8,7 @@ public interface IPaymentService
   // Customer management
   Task<Result<PaymentCustomerPrincipal>> CreateCustomerAsync(string userId);
   Task<Result<ClientSecretResult>> GenerateClientSecretAsync(string userId);
-  Task<Result<PaymentCustomerPrincipal?>> UpdatePaymentConsentAsync(
+  Task<Result<PaymentConsentUpdate?>> UpdatePaymentConsentAsync(
     string airwallexCustomerId,
     string? paymentConsentId,
     PaymentConsentStatus? consentStatus,

@@ -70,8 +70,9 @@ public class AirwallexWebhookService(
 
     return paymentService
       .UpdatePaymentConsentAsync(customerId, consentId, status, purpose)
-      .ThenAwait(async Task<Result<Unit>> (customer) =>
+      .ThenAwait(async Task<Result<Unit>> (update) =>
       {
+        var customer = update?.Customer;
         // A new card: penalties that could not be charged (no card, or every attempt failed) are
         // charged again. A failure here fails the webhook, so Airwallex retries it (idempotent).
         if (status == PaymentConsentStatus.Verified && customer != null && purpose == ConsentPurpose.Penalty)
@@ -80,21 +81,23 @@ public class AirwallexWebhookService(
           if (requeued.IsFailure()) return requeued.FailureOrDefault()!;
         }
 
-        if (status == PaymentConsentStatus.Verified && customer != null)
-          // Best-effort confirmation; webhook replays may duplicate it — acceptable
-          // for a security notification.
-          await notifier.NotifyConsentChanged(
-            customer.Record.UserId, linked: true, PurposeLabel(purpose), DateTime.UtcNow);
-
         // The Logto claim gates penalty/habit flows only; the subscription
         // consent is checked against the DB by the subscription engine.
         if (status == PaymentConsentStatus.Verified && customer != null && purpose == ConsentPurpose.Penalty)
         {
           logger.LogInformation("Payment consent verified, updating Logto custom claim for userId: {UserId}", customer.Record.UserId);
-          return await authManagement
+          var claimed = await authManagement
             .SetClaim(customer.Record.UserId, LogtoClaims.HasPaymentConsent, "true")
             .Then(_ => new Unit(), Errors.MapNone);
+          if (claimed.IsFailure()) return claimed;
         }
+
+        // Only a consent this event changed: an Airwallex retry of the same event
+        // stored nothing new, so it sends no second email.
+        if (status == PaymentConsentStatus.Verified && customer != null && update!.Changed)
+          await notifier.NotifyConsentChanged(
+            customer.Record.UserId, linked: true, PurposeLabel(purpose), DateTime.UtcNow);
+
         return new Unit().ToResult();
       });
   }

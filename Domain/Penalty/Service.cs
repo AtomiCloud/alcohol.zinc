@@ -44,8 +44,11 @@ public class PenaltyService(
             logger.LogError(ex, "ProcessOne threw for penalty {Id}; isolating and continuing", p.Id);
             try
             {
+              // The last attempt fails the penalty and tells the user, like any other failure.
               if (p.Record.Attempts + 1 >= maxAttempts)
-                await repo.MarkFailed(p.Id, $"unhandled: {ex.Message}");
+                await (p.Record is { UserId: { } userId, HabitExecutionId: { } executionId }
+                  ? this.FailAndNotify(p, userId, executionId, $"unhandled: {ex.Message}")
+                  : repo.MarkFailed(p.Id, $"unhandled: {ex.Message}").Then(_ => 1, Errors.MapAll));
               else
                 await repo.Bump(p.Id, $"unhandled: {ex.Message}");
             }

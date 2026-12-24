@@ -12,7 +12,7 @@ public sealed class RecordingEmailNotifier : IEmailNotifier
   public List<(string UserId, Money Amount, Guid CharityId)> PenaltyFailed { get; } = [];
   public List<(string UserId, string Tier, Money Amount)> SubscriptionPurchased { get; } = [];
   public List<(string UserId, string Tier, DateTime NextBilling)> SubscriptionRenewed { get; } = [];
-  public List<(string UserId, string Tier, DateTime GraceEnds)> SubscriptionPaymentFailed { get; } = [];
+  public List<(string UserId, string Tier, Money Amount, DateTime GraceEnds)> SubscriptionPaymentFailed { get; } = [];
   public List<(string UserId, string FromTier, string ToTier, DateTime Effective)> SubscriptionChanged { get; } = [];
   public List<(string UserId, string Tier)> SubscriptionEnded { get; } = [];
   public List<(string UserId, string Email, string Username)> Welcome { get; } = [];
@@ -42,9 +42,9 @@ public sealed class RecordingEmailNotifier : IEmailNotifier
     return Task.CompletedTask;
   }
 
-  public Task NotifySubscriptionPaymentFailed(string userId, string tier, DateTime graceEndsUtc)
+  public Task NotifySubscriptionPaymentFailed(string userId, string tier, Money amount, DateTime graceEndsUtc)
   {
-    SubscriptionPaymentFailed.Add((userId, tier, graceEndsUtc));
+    SubscriptionPaymentFailed.Add((userId, tier, amount, graceEndsUtc));
     return Task.CompletedTask;
   }
 
@@ -86,7 +86,7 @@ public sealed class ThrowingEmailNotifier : IEmailNotifier
   public Task NotifyPenaltyFailed(string userId, Money amount, Guid charityId, Guid habitExecutionId, DateTime attemptedAtUtc) => this.Boom();
   public Task NotifySubscriptionPurchased(string userId, string tier, Money amount, DateTime nextBillingUtc) => this.Boom();
   public Task NotifySubscriptionRenewed(string userId, string tier, DateTime nextBillingUtc) => this.Boom();
-  public Task NotifySubscriptionPaymentFailed(string userId, string tier, DateTime graceEndsUtc) => this.Boom();
+  public Task NotifySubscriptionPaymentFailed(string userId, string tier, Money amount, DateTime graceEndsUtc) => this.Boom();
   public Task NotifySubscriptionChanged(string userId, string fromTier, string toTier, DateTime effectiveUtc) => this.Boom();
   public Task NotifySubscriptionEnded(string userId, string tier, DateTime endedAtUtc) => this.Boom();
   public Task NotifyWelcome(string userId, string email, string username) => this.Boom();

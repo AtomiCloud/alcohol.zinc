@@ -1,6 +1,6 @@
 import { Link } from '@react-email/components';
 import { EmailLayout } from './lib/layout';
-import { Headline, Paragraph, FinePrint } from './lib/typography';
+import { Headline, Lead, Paragraph } from './lib/typography';
 import { ReceiptCard } from './lib/receipt-card';
 import { CallToAction } from './lib/call-to-action';
 
@@ -27,32 +27,34 @@ export const PenaltyChargedEmail = ({
     <EmailLayout
       baseUrl={baseUrl}
       supportEmail={supportEmail}
-      subject="Your LazyTax habit stake receipt"
-      previewText={`Your ${amount} stake is headed to ${charityName}`}
+      subject="Your LazyTax stake receipt"
+      previewText={`You missed ${habitName}. We charged your ${amount} stake.`}
     >
-      <Headline>Your stake was charged, {userName}</Headline>
-      <Paragraph>
-        You missed {habitName}, so your agreed stake was charged and is headed to your chosen charity.
-      </Paragraph>
+      <Headline>Your stake was charged</Headline>
+      <Lead>
+        Hi {userName}, you missed <b>{habitName}</b>. So your {amount} stake went to <b>{charityName}</b>.
+      </Lead>
       <ReceiptCard
+        baseUrl={baseUrl}
+        wisp="nap"
         amount={amount}
-        amountLabel="Stake payment collected"
+        amountLabel="Amount charged"
         rows={[
-          { label: 'Charity', value: charityName, emphasis: 'emerald' },
+          { label: 'Goes to', value: charityName },
           { label: 'Habit', value: habitName },
           { label: 'Charged on', value: chargeDate },
-          { label: 'Donation', value: '100% minus processing fees' },
         ]}
       />
-      <CallToAction buttonText="Open your dashboard" buttonUrl={`${baseUrl}/app`} />
-      <FinePrint>
-        100% of what you paid — minus payment gateway (Airwallex) and donation platform (Pledge.to) fees — goes to{' '}
-        {charityName}. Donations are generally non-refundable once disbursed; if this charge was a technical error,
-        contact us within 14 days and we&apos;ll make it right.{' '}
-        <Link href={`${baseUrl}/legal/refund`} className="text-violet underline">
-          Refund policy
+      <CallToAction buttonText="Open LazyTax" buttonUrl={`${baseUrl}/app`} />
+      <Paragraph>One miss is okay. Your next check-in is a fresh start.</Paragraph>
+      <Paragraph>
+        <b>Is this a mistake?</b> Tell us within 14 days and we&apos;ll look into it.
+      </Paragraph>
+      <Paragraph>
+        <Link href={`${baseUrl}/legal/refund`} className="text-link underline">
+          Read our refund policy
         </Link>
-      </FinePrint>
+      </Paragraph>
     </EmailLayout>
   );
 };

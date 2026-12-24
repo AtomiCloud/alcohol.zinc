@@ -506,7 +506,7 @@ public class SubscriptionRenewalTests
     await Svc(repo, FakeSubscriptionPaymentService.WithStatus("int_r2", "REQUIRES_PAYMENT_METHOD"), notifier)
       .ProcessRenewals(Now, 100);
     notifier.SubscriptionPaymentFailed.Should().ContainSingle()
-      .Which.Should().Be(("u2", "pro", periodEnd.AddDays(7)));
+      .Which.Should().Be(("u2", "pro", new Money(4.99m, Currency.FromCode("USD")), periodEnd.AddDays(7)));
     notifier.SubscriptionRenewed.Should().BeEmpty();
 
     // Already-Grace daily retry failing again -> silent (no email spam).
@@ -517,6 +517,38 @@ public class SubscriptionRenewalTests
     notifier.SubscriptionPaymentFailed.Should().BeEmpty();
     notifier.SubscriptionRenewed.Should().BeEmpty();
     notifier.SubscriptionEnded.Should().BeEmpty();
+  }
+
+  // A failed renewal with a downgrade due charged the new tier's price: the email says that one.
+  [Fact]
+  public async Task PaymentFailed_WithDowngradeDue_EmailsTheTierAndPriceCharged()
+  {
+    var notifier = new RecordingEmailNotifier();
+    var repo = new FakeSubscriptionRepository(
+      DueRow("u1", "ultimate", SubscriptionStatus.Active, Now.AddDays(-1), nextTier: "pro"));
+    await Svc(repo, FakeSubscriptionPaymentService.WithStatus("int_d", "REQUIRES_PAYMENT_METHOD"), notifier)
+      .ProcessRenewals(Now, 100);
+
+    notifier.SubscriptionPaymentFailed.Should().ContainSingle();
+    notifier.SubscriptionPaymentFailed[0].Tier.Should().Be("pro");
+    notifier.SubscriptionPaymentFailed[0].Amount.Amount.Should().Be(4.99m);
+  }
+
+  // Two replicas read the same lapsed row; the second finds it already Cancelled and stays quiet.
+  [Fact]
+  public async Task GraceExpiry_CancelledByAnotherReplica_SendsNoSecondEnded()
+  {
+    var notifier = new RecordingEmailNotifier();
+    var events = new RecordingSubscriptionEventRepository();
+    var repo = new FakeSubscriptionRepository(DueRow("u1", "pro", SubscriptionStatus.Grace, Now.AddDays(-10)))
+      { CancelledElsewhere = true };
+
+    var res = await Svc(repo, FakeSubscriptionPaymentService.Succeeds("int_x"), notifier, events: events)
+      .ProcessRenewals(Now, 100);
+
+    ((int)res).Should().Be(0);
+    notifier.SubscriptionEnded.Should().BeEmpty();
+    events.Events.Should().BeEmpty();
   }
 
   [Fact]

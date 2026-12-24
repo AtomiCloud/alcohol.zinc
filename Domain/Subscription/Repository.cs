@@ -39,7 +39,9 @@ public interface ISubscriptionRepository
 
   Task<Result<Unit>> MarkGrace(Guid id);
 
-  Task<Result<Unit>> MarkCancelled(Guid id);
+  // False when the row was already Cancelled (another replica's pass got there first), so the
+  // caller's one-time effects and email run once.
+  Task<Result<bool>> MarkCancelled(Guid id);
 
   // Atomically claim the row for a renewal charge: succeeds only when the
   // period is still the expected one AND no live lease is held. While claimed,

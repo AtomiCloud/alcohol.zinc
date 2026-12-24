@@ -1,5 +1,6 @@
+import { Link } from '@react-email/components';
 import { EmailLayout } from './lib/layout';
-import { Headline, Paragraph, FinePrint } from './lib/typography';
+import { Headline, Lead, Paragraph } from './lib/typography';
 import { ReceiptCard } from './lib/receipt-card';
 import { CallToAction } from './lib/call-to-action';
 
@@ -26,28 +27,31 @@ export const PaymentConsentChangedEmail = ({
     <EmailLayout
       baseUrl={baseUrl}
       supportEmail={supportEmail}
-      subject="Your payment method changed"
-      previewText={`${changeSummary} for ${purpose}`}
+      subject="Your LazyTax payment method changed"
+      previewText={`${changeSummary} on ${changeDate}. Not you? Email us.`}
     >
       <Headline>{changeSummary}</Headline>
-      <Paragraph>
-        Hi {userName} — your payment settings changed. If this was you, there&apos;s nothing else to do. We only charge
-        a linked card when you miss a staked habit or when a subscription renews — and 100% of stakes (minus processing
-        fees) go to your chosen charity.
-      </Paragraph>
+      <Lead>Hi {userName}, your payment settings changed. If this was you, you&apos;re all set.</Lead>
       <ReceiptCard
+        baseUrl={baseUrl}
+        wisp="search"
         rows={[
           { label: 'Change', value: changeSummary },
-          { label: 'Purpose', value: purpose },
+          { label: 'Used for', value: purpose },
           { label: 'Date', value: changeDate },
-          { label: 'Not you?', value: `Contact ${supportEmail}` },
         ]}
       />
       <CallToAction buttonText="Manage billing" buttonUrl={`${baseUrl}/billing`} />
-      <FinePrint>
-        Didn&apos;t make this change? Review your payment settings from the billing page and contact {supportEmail}{' '}
-        immediately.
-      </FinePrint>
+      <Paragraph>
+        <b>Not you?</b> Email us right away at{' '}
+        <Link href={`mailto:${supportEmail}`} className="text-link underline">
+          {supportEmail}
+        </Link>
+        .
+      </Paragraph>
+      <Paragraph>
+        <b>When do we charge a card?</b> Only when you miss a staked habit, or for a plan you picked.
+      </Paragraph>
     </EmailLayout>
   );
 };

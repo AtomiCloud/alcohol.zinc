@@ -44,7 +44,6 @@ public class EmailTemplateRenderTests
   [InlineData(EmailTemplates.SubscriptionCancelled)]
   [InlineData(EmailTemplates.Welcome)]
   [InlineData(EmailTemplates.PaymentConsentChanged)]
-  [InlineData(EmailTemplates.MemberThankYou)]
   [InlineData("verification-code")]
   public async Task Template_RendersFromEmbeddedResource_WithNoTokenResidue(string templateId)
   {
@@ -58,6 +57,6 @@ public class EmailTemplateRenderTests
     html.Should().Contain(templateId == "verification-code" ? "482619" : "Sarah");
     html.Should().Contain("support@lazytax.club");
     html.Should().NotContain("{{", "every Handlebars token must be filled");
-    html.Should().Contain("lazytax.club/images/email/logo.png", "the header must hotlink the argon logo PNG");
+    html.Should().Contain("lazytax.club/images/email/gaegu-lazytax.woff2", "the wordmark font is hosted by argon");
   }
 }

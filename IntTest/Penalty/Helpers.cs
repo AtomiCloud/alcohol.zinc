@@ -95,7 +95,7 @@ public sealed class StubPaymentService(Func<string, Money, string, Result<Paymen
   public Task<Result<ClientSecretResult>> GenerateClientSecretAsync(string userId)
     => throw new NotImplementedException();
 
-  public Task<Result<PaymentCustomerPrincipal?>> UpdatePaymentConsentAsync(
+  public Task<Result<PaymentConsentUpdate?>> UpdatePaymentConsentAsync(
     string airwallexCustomerId, string? paymentConsentId, PaymentConsentStatus? consentStatus, ConsentPurpose purpose)
     => throw new NotImplementedException();
 

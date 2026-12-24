@@ -232,6 +232,9 @@ public class SubscriptionManagementService(
     if (existing.Record.Source != SubscriptionSource.Web)
       return new SubscriptionSourceConflictException(existing.Record.Source, SubscriptionSource.Web);
 
+    // Already cancelling: a repeated tap changes nothing and sends no second email.
+    if (existing.Record.CancelAtPeriodEnd) return existing;
+
     var cancelled = await repo.SetCancelAtPeriodEnd(existing.Id, true)
       .ThenAwait(_ => repo.GetByUserId(userId))
       .Then(s => s!, Errors.MapNone);
@@ -239,8 +242,11 @@ public class SubscriptionManagementService(
     {
       await effects.Log(userId, SubscriptionEventTypes.CancelScheduled, now, existing.Record.Tier,
         SubscriptionService.FreeTier);
+      // A Grace plan's period already ended: it stops at the next renewal pass, so say now,
+      // not a date in the past.
+      var effective = existing.Record.PeriodEnd > now ? existing.Record.PeriodEnd : now;
       await notifier.NotifySubscriptionChanged(
-        userId, existing.Record.Tier, SubscriptionService.FreeTier, existing.Record.PeriodEnd);
+        userId, existing.Record.Tier, SubscriptionService.FreeTier, effective);
     }
     return cancelled;
   }
@@ -291,6 +297,9 @@ public class SubscriptionManagementService(
   private async Task<Result<UserSubscriptionPrincipal>> ScheduleDowngrade(
     string userId, UserSubscriptionPrincipal existing, string tier)
   {
+    // The same downgrade again: nothing changes, no second email.
+    if (existing.Record.NextTier == tier && !existing.Record.CancelAtPeriodEnd) return existing;
+
     var setNext = await repo.SetNextTier(existing.Id, tier);
     if (!setNext.IsSuccess()) return setNext.FailureOrDefault()!;
 
@@ -380,6 +389,7 @@ public class SubscriptionManagementService(
     {
       var cancelled = await repo.MarkCancelled(sub.Id);
       if (!cancelled.IsSuccess()) return cancelled.FailureOrDefault()!;
+      if (!cancelled.Get()) return 0; // another replica's pass ended it
       await effects.Log(rec.UserId, SubscriptionEventTypes.Cancelled, nowUtc, rec.Tier, SubscriptionService.FreeTier);
       await effects.DropToFree(rec.UserId);
       return 1;
@@ -397,6 +407,8 @@ public class SubscriptionManagementService(
     {
       var lapsed = await repo.MarkCancelled(sub.Id);
       if (!lapsed.IsSuccess()) return lapsed.FailureOrDefault()!;
+      // Another replica's pass ended it and sent the email: "Ended" goes once.
+      if (!lapsed.Get()) return 0;
       await effects.Log(rec.UserId, SubscriptionEventTypes.Lapsed, nowUtc, rec.Tier, SubscriptionService.FreeTier);
       await effects.DropToFree(rec.UserId);
       await notifier.NotifySubscriptionEnded(rec.UserId, rec.Tier, nowUtc);
@@ -489,8 +501,9 @@ public class SubscriptionManagementService(
         if (!graced.IsSuccess()) return graced.FailureOrDefault()!;
         await effects.Log(rec.UserId, SubscriptionEventTypes.PaymentFailed, nowUtc, rec.Tier, targetTier, plan.Price,
           chargeRes.IsSuccess() ? chargeRes.Get().Id : null, attemptKey);
+        // The charge was for the tier the renewal moves to (a scheduled downgrade), at its price.
         await notifier.NotifySubscriptionPaymentFailed(
-          rec.UserId, rec.Tier, rec.PeriodEnd.AddDays(plan.GracePeriodDays));
+          rec.UserId, targetTier, plan.Price, rec.PeriodEnd.AddDays(plan.GracePeriodDays));
       }
 
       return 0;

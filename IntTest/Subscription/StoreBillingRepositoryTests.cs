@@ -47,6 +47,19 @@ public class StoreBillingRepositoryTests : IAsyncLifetime
     (await repo.TryClaimRenewal(web.Id, web.Record.PeriodEnd, now.AddMinutes(5), now)).Get().Should().BeTrue();
   }
 
+  // Two renewal passes ending the same row: only the first changes it, so only it emails "Ended".
+  [SkippableFact]
+  public async Task MarkCancelled_ChangesTheRowOnce()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var repo = new SubscriptionRepository(_db, NullLogger<SubscriptionRepository>.Instance);
+    var sub = (await repo.Upsert(Due(await this.SeedUser(), SubscriptionSource.Web, DateTime.UtcNow))).Get();
+
+    (await repo.MarkCancelled(sub.Id)).Get().Should().BeTrue();
+    (await repo.MarkCancelled(sub.Id)).Get().Should().BeFalse();
+    (await repo.GetByUserId(sub.Record.UserId)).Get()!.Record.Status.Should().Be(SubscriptionStatus.Cancelled);
+  }
+
   [SkippableFact]
   public async Task StoreFields_RoundTrip_AndAnUpsertBackToWebClearsThem()
   {

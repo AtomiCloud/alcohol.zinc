@@ -109,15 +109,19 @@ public class OwedIntegrationTests : IAsyncLifetime
   private static readonly DateOnly Day = new(2026, 11, 2);
 
   // The Airwallex webhook for a verified penalty consent, end to end through the real services.
-  private async Task VerifyCard(string userId)
+  // Pass the customer of an earlier call to replay the event (Airwallex retries).
+  private async Task<string> VerifyCard(string userId, NoopEmailNotifier? notifier = null, string? customerId = null)
   {
-    var customerId = $"cus_{Guid.NewGuid():N}";
-    _db.PaymentCustomers.Add(new PaymentCustomerData
+    if (customerId == null)
     {
-      Id = Guid.NewGuid(), UserId = userId, AirwallexCustomerId = customerId,
-      CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow
-    });
-    await _db.SaveChangesAsync();
+      customerId = $"cus_{Guid.NewGuid():N}";
+      _db.PaymentCustomers.Add(new PaymentCustomerData
+      {
+        Id = Guid.NewGuid(), UserId = userId, AirwallexCustomerId = customerId,
+        CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow
+      });
+      await _db.SaveChangesAsync();
+    }
 
     var hmac = new AirwallexHmacCalculator(Options.Create(new PaymentOption
     {
@@ -125,7 +129,7 @@ public class OwedIntegrationTests : IAsyncLifetime
     }));
     var webhook = new AirwallexWebhookService(
       new PaymentService(new PaymentCustomerRepository(_db, NullLogger<PaymentCustomerRepository>.Instance), null!),
-      new NoClaims(), new AirwallexEventAdapter(), hmac, new NoopEmailNotifier(), Repo(),
+      new NoClaims(), new AirwallexEventAdapter(), hmac, notifier ?? new NoopEmailNotifier(), Repo(),
       NullLogger<AirwallexWebhookService>.Instance);
     var evt = new AirwallexEvent
     {
@@ -137,6 +141,32 @@ public class OwedIntegrationTests : IAsyncLifetime
     };
     const string payload = "{}";
     (await webhook.ProcessEvent(evt, "1", payload, hmac.Compute("1", payload).Get())).IsSuccess().Should().BeTrue();
+    return customerId;
+  }
+
+  [SkippableFact]
+  public async Task MarkFailed_AnAlreadyFailedPenalty_ChangesNothing()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var userId = await SeedUser();
+    var charity = await SeedCharity("Red Cross");
+    var (_, failed) = await SeedFailedDay(userId, charity, "Read", Day, PenaltyStatus.Failed, attempts: 5);
+
+    (await Repo().MarkFailed(failed!.Value, "again")).Get().Should().BeFalse("no second failure email");
+    (await Penalty(failed.Value)).LastError.Should().Be("old error");
+  }
+
+  [SkippableFact]
+  public async Task VerifiedCard_AirwallexRetry_EmailsOnce()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var userId = await SeedUser();
+    var notifier = new NoopEmailNotifier();
+
+    var customerId = await VerifyCard(userId, notifier);
+    await VerifyCard(userId, notifier, customerId);
+
+    notifier.ConsentChanged.Should().Equal([userId], "the retry stored no new consent");
   }
 
   [SkippableFact]

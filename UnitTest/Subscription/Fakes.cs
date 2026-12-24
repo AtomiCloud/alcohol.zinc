@@ -147,17 +147,24 @@ public sealed class FakeSubscriptionRepository : ISubscriptionRepository
     return Task.FromResult(this.Mutate(id, r => r with { KeepHabitIds = habitIds }));
   }
 
-  public Task<Result<Unit>> MarkCancelled(Guid id)
+  // Another replica cancelled the row after this pass read it.
+  public bool CancelledElsewhere { get; set; }
+
+  public Task<Result<bool>> MarkCancelled(Guid id)
   {
     Calls.Add("MarkCancelled");
-    return Task.FromResult(this.Mutate(id, r => r with
+    // Like the database: an already-Cancelled row is left alone and reported unchanged.
+    if (this.ById(id) is not { } row || row.Record.Status == SubscriptionStatus.Cancelled || CancelledElsewhere)
+      return Task.FromResult<Result<bool>>(false);
+    this.Mutate(id, r => r with
     {
       Status = SubscriptionStatus.Cancelled,
       CancelAtPeriodEnd = false,
       NextTier = null,
       LastChargeIntentId = null,
       LastChargeKey = null
-    }));
+    });
+    return Task.FromResult<Result<bool>>(true);
   }
 
   public Task<Result<bool>> TryClaimRenewal(Guid id, DateTime expectedPeriodEnd, DateTime until, DateTime nowUtc)
@@ -392,7 +399,7 @@ public sealed class FakeSubscriptionPaymentService : IPaymentService
   public Task<Result<ClientSecretResult>> GenerateClientSecretAsync(string userId)
     => throw new NotImplementedException();
 
-  public Task<Result<PaymentCustomerPrincipal?>> UpdatePaymentConsentAsync(
+  public Task<Result<PaymentConsentUpdate?>> UpdatePaymentConsentAsync(
     string airwallexCustomerId, string? paymentConsentId, PaymentConsentStatus? consentStatus, ConsentPurpose purpose)
     => throw new NotImplementedException();
 

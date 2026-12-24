@@ -20,8 +20,9 @@ public interface IEmailNotifier
   /// <summary>Successful renewal receipt (amount resolved from the plan).</summary>
   Task NotifySubscriptionRenewed(string userId, string tier, DateTime nextBillingUtc);
 
-  /// <summary>Renewal charge failed; subscription entered its grace window.</summary>
-  Task NotifySubscriptionPaymentFailed(string userId, string tier, DateTime graceEndsUtc);
+  /// <summary>Renewal charge failed; subscription entered its grace window. tier and amount are what the
+  /// failed charge asked for (the scheduled tier, when a downgrade is due).</summary>
+  Task NotifySubscriptionPaymentFailed(string userId, string tier, Money amount, DateTime graceEndsUtc);
 
   /// <summary>User-requested cancel or scheduled downgrade confirmation.</summary>
   Task NotifySubscriptionChanged(string userId, string fromTier, string toTier, DateTime effectiveUtc);

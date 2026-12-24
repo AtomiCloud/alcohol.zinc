@@ -1,59 +1,58 @@
-import { Section, Row, Column, Text } from '@react-email/components';
+import { Section, Row, Column, Text, Img } from '@react-email/components';
+
+/**
+ * Wisp pictures hosted by argon in public/images/email/. Each one sits on top
+ * of the blue box. They are decoration, so alt stays empty. No fixed height, so
+ * a blocked picture leaves no gap.
+ */
+const wispWidths = { nap: 200, sit: 119, wave: 116, cheer: 110, puzzled: 111, search: 109 };
 
 export interface ReceiptRow {
   label: string;
   value: string;
-  /** emerald = money-to-charity emphasis */
-  emphasis?: 'emerald';
 }
 
 interface ReceiptCardProps {
-  /** big centered amount, Georgia navy — omit for notification-style emails */
+  baseUrl: string;
+  wisp: keyof typeof wispWidths;
+  /** Big amount at the top of the box. Leave out when no money is involved. */
   amount?: string;
-  /** small uppercase label under the amount */
+  /** Small label above the amount, such as "Amount paid". */
   amountLabel?: string;
-  /** key–value cells, Apple-receipt style; rendered 2 per row */
+  /** One label and value per line. */
   rows: ReceiptRow[];
 }
 
-const chunk = <T,>(xs: T[], size: number): T[][] =>
-  xs.reduce<T[][]>((acc, x, i) => {
-    if (i % size === 0) acc.push([]);
-    acc[acc.length - 1].push(x);
-    return acc;
-  }, []);
-
-export const ReceiptCard = ({ amount, amountLabel, rows }: ReceiptCardProps) => {
+export const ReceiptCard = ({ baseUrl, wisp, amount, amountLabel, rows }: ReceiptCardProps) => {
   return (
     <>
-      {amount && (
-        <Section className="text-center mt-5 mb-1">
-          <Text className="font-serif font-bold text-[40px] leading-[1.1] text-navy m-0 break-words">{amount}</Text>
-          {amountLabel && (
-            <Text className="text-[12px] leading-[1.5] tracking-[1.4px] uppercase text-[#59697b] m-0 mt-1 break-words">
-              {amountLabel}
-            </Text>
-          )}
-        </Section>
-      )}
-      <Section className="bg-[#f8fafc] border border-solid border-[#e2e8f0] rounded-lg mt-4 mb-1 px-0 py-1">
-        {chunk(rows, 2).map((pair, i) => (
-          <Row key={i} className="table-fixed w-full">
-            {pair.map(row => (
-              <Column key={row.label} className="w-1/2 px-4 py-2 align-top">
-                <Text className="text-[12px] tracking-[1.2px] uppercase text-[#59697b] m-0 mb-0.5 break-words">
-                  {row.label}
-                </Text>
-                <Text
-                  className={`text-[14px] leading-[1.6] m-0 break-words ${
-                    row.emphasis === 'emerald' ? 'text-[#047857] font-bold' : 'text-[#0f172a] font-medium'
-                  }`}
-                >
-                  {row.value}
-                </Text>
-              </Column>
-            ))}
-            {pair.length === 1 && <Column className="w-1/2 px-4 py-2">&nbsp;</Column>}
+      <Img
+        src={`${baseUrl}/images/email/wisp-${wisp}.png`}
+        alt=""
+        width={wispWidths[wisp]}
+        className="mx-auto h-auto"
+      />
+      <Section className="table-fixed bg-tint border border-solid border-rim rounded-[14px] py-2">
+        {amount && (
+          <Row className="table-fixed">
+            <Column className="px-4 pt-2 pb-3 text-center">
+              <Text className="text-[15px] leading-[1.5] text-muted m-0">{amountLabel}</Text>
+              <Text className="text-[40px] leading-[48px] font-bold text-ink m-0 break-words">{amount}</Text>
+            </Column>
+          </Row>
+        )}
+        {rows.map((row, i) => (
+          <Row key={row.label} className="table-fixed">
+            <Column
+              className={`w-[38%] pl-4 pr-1 py-2 align-top ${amount || i > 0 ? 'border-0 border-t border-solid border-rim' : ''}`}
+            >
+              <Text className="text-[15px] leading-[24px] text-muted m-0 break-words">{row.label}</Text>
+            </Column>
+            <Column
+              className={`pr-2 py-2 align-top ${amount || i > 0 ? 'border-0 border-t border-solid border-rim' : ''}`}
+            >
+              <Text className="text-[16px] leading-[24px] font-semibold text-ink m-0 break-words">{row.value}</Text>
+            </Column>
           </Row>
         ))}
       </Section>

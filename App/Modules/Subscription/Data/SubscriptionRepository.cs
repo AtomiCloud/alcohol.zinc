@@ -254,13 +254,13 @@ public class SubscriptionRepository(MainDbContext db, ILogger<SubscriptionReposi
     }
   }
 
-  public async Task<Result<Unit>> MarkCancelled(Guid id)
+  public async Task<Result<bool>> MarkCancelled(Guid id)
   {
     try
     {
       var now = DateTime.UtcNow;
       var rows = await db.UserSubscriptions
-        .Where(x => x.Id == id)
+        .Where(x => x.Id == id && x.Status != (int)SubscriptionStatus.Cancelled)
         .ExecuteUpdateAsync(s => s
           .SetProperty(x => x.Status, (int)SubscriptionStatus.Cancelled)
           .SetProperty(x => x.CancelAtPeriodEnd, false)
@@ -269,8 +269,7 @@ public class SubscriptionRepository(MainDbContext db, ILogger<SubscriptionReposi
           .SetProperty(x => x.LastChargeKey, (string?)null)
           .SetProperty(x => x.UpdatedAt, now));
 
-      if (rows == 0) return new InvalidOperationException($"UserSubscription {id} not found");
-      return new Unit();
+      return rows > 0;
     }
     catch (Exception e)
     {
