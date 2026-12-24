@@ -9,7 +9,7 @@ USER dotnet
 WORKDIR /app
 COPY --chown=dotnet ["App/App.csproj", "App/packages.lock.json", "App/"]
 COPY --chown=dotnet ["Domain/Domain.csproj", "Domain/packages.lock.json", "Domain/"]
-RUN dotnet restore -a $TARGETARCH "App/App.csproj"
+RUN dotnet restore --locked-mode "App/App.csproj"
 COPY --chown=dotnet . .
 WORKDIR /app
 RUN dotnet tool install --global dotnet-ef --version 8.0.0
