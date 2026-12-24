@@ -3,6 +3,13 @@ name: CI
 on:
   push:
 
+# A newer push to the same branch replaces the run still going: its result would
+# be thrown away, and the merge gatekeeper waits for the newest commit only.
+# Never on main or tags: every release run must finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' && github.ref != 'refs/heads/main' }}
+
 jobs:
   precommit:
     name: Pre-Commit
