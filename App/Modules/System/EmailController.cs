@@ -87,17 +87,6 @@ public class EmailController(IEmailRenderer renderer, ISmtpClientFactory factory
       Purpose = "Habit stakes",
       ChangeDate = "12 July 2026",
     }),
-    [EmailTemplates.MemberThankYou] = (EmailTemplates.MemberThankYouSubject, to => new
-    {
-      BaseUrl,
-      UserName = to.Split("@")[0],
-      UserEmail = to,
-      SupportEmail,
-      WhatsappUrl = "https://wa.me/message/BXGMZ4HV5M32K1",
-      TelegramUrl = "https://t.me/lazytax",
-      MemberSince = "January 2026",
-      MembershipType = "Pro",
-    }),
   };
 
   [HttpPost("{template}/{to}")]

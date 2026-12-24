@@ -1,5 +1,4 @@
 // Main email templates
-export { default as MemberThankYouEmail } from './member-thank-you';
 export { default as PenaltyChargedEmail } from './penalty-charged';
 export { default as PenaltyPaymentFailedEmail } from './penalty-payment-failed';
 export { default as SubscriptionReceiptEmail } from './subscription-receipt';

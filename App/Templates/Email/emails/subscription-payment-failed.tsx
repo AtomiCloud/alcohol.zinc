@@ -1,5 +1,5 @@
 import { EmailLayout } from './lib/layout';
-import { Headline, Paragraph, FinePrint } from './lib/typography';
+import { Headline, Lead, Paragraph } from './lib/typography';
 import { ReceiptCard } from './lib/receipt-card';
 import { CallToAction } from './lib/call-to-action';
 
@@ -24,29 +24,29 @@ export const SubscriptionPaymentFailedEmail = ({
     <EmailLayout
       baseUrl={baseUrl}
       supportEmail={supportEmail}
-      subject="Payment failed — your plan needs attention"
-      previewText={`Your ${tier} renewal was declined — you have until ${graceEndsDate}`}
+      subject="Your LazyTax plan payment didn't go through"
+      previewText={`You still have ${tier} for now. Please fix this by ${graceEndsDate}.`}
     >
-      <Headline>
-        We couldn&apos;t renew your {tier} plan, {userName}
-      </Headline>
-      <Paragraph>
-        Your renewal charge of {amount} was declined, so your subscription is now in a grace period. You keep full{' '}
-        {tier} access while we retry daily.
-      </Paragraph>
+      <Headline>Your plan payment didn&apos;t go through</Headline>
+      <Lead>
+        Hi {userName}, we couldn&apos;t renew your {tier} plan. You still have {tier} for now.
+      </Lead>
       <ReceiptCard
+        baseUrl={baseUrl}
+        wisp="puzzled"
+        amount={amount}
+        amountLabel="Amount due"
         rows={[
           { label: 'Plan', value: tier },
-          { label: 'Amount due', value: amount },
-          { label: 'Status', value: 'Retrying daily' },
-          { label: 'Grace ends', value: graceEndsDate },
+          { label: 'Fix it by', value: graceEndsDate },
+          { label: 'Status', value: 'We try again every day' },
         ]}
       />
       <CallToAction buttonText="Update payment method" buttonUrl={`${baseUrl}/billing`} />
-      <FinePrint>
-        If we can&apos;t collect by {graceEndsDate}, your account moves to the Free plan — your habits and history stay
-        safe, and you can resubscribe anytime.
-      </FinePrint>
+      <Paragraph>
+        <b>What happens next?</b> If we can&apos;t take the payment by {graceEndsDate}, you move to the Free plan.
+      </Paragraph>
+      <Paragraph>Your history stays safe. Habits over the Free plan limit will pause.</Paragraph>
     </EmailLayout>
   );
 };

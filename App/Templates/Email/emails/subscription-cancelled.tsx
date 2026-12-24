@@ -1,5 +1,5 @@
 import { EmailLayout } from './lib/layout';
-import { Headline, Paragraph, FinePrint } from './lib/typography';
+import { Headline, Lead, Paragraph } from './lib/typography';
 import { ReceiptCard } from './lib/receipt-card';
 import { CallToAction } from './lib/call-to-action';
 
@@ -23,23 +23,25 @@ export const SubscriptionCancelledEmail = ({
     <EmailLayout
       baseUrl={baseUrl}
       supportEmail={supportEmail}
-      subject="Your subscription change is confirmed"
-      previewText={`${changeSummary} — effective ${effectiveDate}`}
+      subject="Your LazyTax plan change"
+      previewText={`${changeSummary}. Date: ${effectiveDate}.`}
     >
-      <Headline>Change confirmed, {userName}</Headline>
-      <Paragraph>Your LazyTax subscription has changed. Review the change and its effective date below.</Paragraph>
+      <Headline>Your plan change</Headline>
+      <Lead>Hi {userName}, here is what changes and when.</Lead>
       <ReceiptCard
+        baseUrl={baseUrl}
+        wisp="nap"
         rows={[
           { label: 'Change', value: changeSummary },
-          { label: 'Effective', value: effectiveDate },
+          { label: 'Date', value: effectiveDate },
           { label: 'Refunds', value: 'No partial refunds' },
         ]}
       />
-      <CallToAction buttonText="Manage subscription" buttonUrl={`${baseUrl}/billing`} />
-      <FinePrint>
-        Your habits and history stay safe. You can review your current plan, resubscribe or switch tiers from your
-        billing page.
-      </FinePrint>
+      <CallToAction buttonText="Manage your plan" buttonUrl={`${baseUrl}/billing`} />
+      <Paragraph>Your history stays safe. Habits over your new plan&apos;s limit will pause.</Paragraph>
+      <Paragraph>
+        <b>Changed your mind?</b> You can pick a plan again any time.
+      </Paragraph>
     </EmailLayout>
   );
 };

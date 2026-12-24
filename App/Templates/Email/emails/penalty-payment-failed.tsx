@@ -1,5 +1,5 @@
 import { EmailLayout } from './lib/layout';
-import { Headline, Paragraph, FinePrint } from './lib/typography';
+import { Headline, Lead, Paragraph } from './lib/typography';
 import { ReceiptCard } from './lib/receipt-card';
 import { CallToAction } from './lib/call-to-action';
 
@@ -26,27 +26,30 @@ export const PenaltyPaymentFailedEmail = ({
     <EmailLayout
       baseUrl={baseUrl}
       supportEmail={supportEmail}
-      subject="We couldn't process your stake"
-      previewText={`Your ${amount} stake payment was declined`}
+      subject="Your LazyTax stake payment didn't go through"
+      previewText={`We could not charge your ${amount} stake. Please check your card.`}
     >
-      <Headline>Your stake payment didn&apos;t go through, {userName}</Headline>
-      <Paragraph>We tried to charge your card for your {habitName} stake, but the payment was declined.</Paragraph>
+      <Headline>Your stake payment didn&apos;t go through</Headline>
+      <Lead>
+        Hi {userName}, you missed <b>{habitName}</b>. We tried to charge the stake you set, but it didn&apos;t work. It
+        was meant for <b>{charityName}</b>.
+      </Lead>
       <ReceiptCard
+        baseUrl={baseUrl}
+        wisp="puzzled"
         amount={amount}
-        amountLabel="pending — payment declined"
+        amountLabel="Not paid yet"
         rows={[
-          { label: 'Charity', value: charityName },
           { label: 'Habit', value: habitName },
-          { label: 'Last attempt', value: attemptDate },
-          { label: 'Status', value: 'Will retry automatically' },
+          { label: 'Last try', value: attemptDate },
         ]}
       />
       <CallToAction buttonText="Update payment method" buttonUrl={`${baseUrl}/billing`} />
-      <FinePrint>
-        What happens next: we&apos;ll retry the charge automatically a few more times. If it still doesn&apos;t go
-        through, we&apos;ll stop — we won&apos;t pursue collections or charge late fees. This is about accountability,
-        not debt collection. Updating your card is the fastest fix.
-      </FinePrint>
+      <Paragraph>
+        <b>What happens next?</b> We have stopped trying for now. When you add a new card, we will try this charge
+        again.
+      </Paragraph>
+      <Paragraph>There are no late fees. We don&apos;t use debt collectors.</Paragraph>
     </EmailLayout>
   );
 };

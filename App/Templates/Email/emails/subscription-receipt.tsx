@@ -1,6 +1,6 @@
 import { Link } from '@react-email/components';
 import { EmailLayout } from './lib/layout';
-import { Headline, Paragraph, FinePrint } from './lib/typography';
+import { Headline, Lead, Paragraph } from './lib/typography';
 import { ReceiptCard } from './lib/receipt-card';
 import { CallToAction } from './lib/call-to-action';
 
@@ -27,35 +27,36 @@ export const SubscriptionReceiptEmail = ({
     <EmailLayout
       baseUrl={baseUrl}
       supportEmail={supportEmail}
-      subject="Your LazyTax receipt"
-      previewText={`Your LazyTax ${tier} subscription is active`}
+      subject="Your LazyTax plan receipt"
+      previewText={`You paid ${amount} for LazyTax ${tier} on ${chargeDate}.`}
     >
-      <Headline>Thanks, {userName} — here&apos;s your receipt</Headline>
-      <Paragraph>
-        Your LazyTax {tier} subscription is active. Every subscription keeps the lights on so 100% of stakes* can go to
-        charity.
-      </Paragraph>
+      <Headline>Your plan receipt</Headline>
+      <Lead>
+        Hi {userName}, we got your payment. Your {tier} plan is active.
+      </Lead>
       <ReceiptCard
+        baseUrl={baseUrl}
+        wisp="sit"
         amount={amount}
-        amountLabel={`${tier} subscription`}
+        amountLabel="Amount paid"
         rows={[
           { label: 'Plan', value: tier },
-          { label: 'Amount', value: amount },
-          { label: 'Date', value: chargeDate },
-          { label: 'Next billing', value: nextBillingDate },
+          { label: 'Paid on', value: chargeDate },
+          { label: 'Next payment', value: nextBillingDate },
         ]}
       />
-      <CallToAction buttonText="Manage subscription" buttonUrl={`${baseUrl}/billing`} />
-      <FinePrint>
-        New here? If it&apos;s not for you, you can request a refund within 7 days of your first purchase. Billing
-        errors are corrected up to 30 days back.{' '}
-        <Link href={`${baseUrl}/legal/refund`} className="text-violet underline">
-          Refund policy
+      <CallToAction buttonText="Manage your plan" buttonUrl={`${baseUrl}/billing`} />
+      <Paragraph>
+        <b>New here and not for you?</b> You can ask for a refund within 7 days of your first payment.
+      </Paragraph>
+      <Paragraph>
+        <b>See a wrong charge?</b> Tell us within 30 days.
+      </Paragraph>
+      <Paragraph>
+        <Link href={`${baseUrl}/legal/refund`} className="text-link underline">
+          Read our refund policy
         </Link>
-      </FinePrint>
-      <FinePrint>
-        *100% of each stake minus payment gateway (Airwallex) and donation platform (Pledge.to) processing fees.
-      </FinePrint>
+      </Paragraph>
     </EmailLayout>
   );
 };
