@@ -22,7 +22,7 @@ FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:8.0-alpine3.18 AS bu
 WORKDIR /src
 COPY ["App/App.csproj", "App/packages.lock.json", "App/"]
 COPY ["Domain/Domain.csproj", "Domain/packages.lock.json", "Domain/"]
-RUN dotnet restore "App/App.csproj"
+RUN dotnet restore --locked-mode "App/App.csproj"
 COPY . .
 COPY --from=emails "/src/App/Templates/Email/templates" "/src/App/Templates/Email/templates"
 WORKDIR "/src/App"
