@@ -20,7 +20,7 @@ jobs:
       # - nscloud-cache-tag-${{ inputs.atomi_platform }}-${{ inputs.atomi_service }}-releaser-nix-store-cache
     steps:
       # Setup
-      - uses: AtomiCloud/actions.setup-nix@v2
+      - uses: AtomiCloud/actions.setup-nix@v4
         with:
           namespacelabs: 'false'
           auth-bot-app-id: ${{ vars.AUTH_BOT_APP_ID }}
