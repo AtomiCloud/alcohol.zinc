@@ -20,9 +20,10 @@ jobs:
       # - nscloud-cache-tag-${{ inputs.atomi_platform }}-${{ inputs.atomi_service }}-nix-store-cache
     steps:
       # Setup
-      - uses: AtomiCloud/actions.setup-nix@v2
+      - uses: AtomiCloud/actions.setup-nix@v4
         with:
           namespacelabs: 'false'
+          github-slug: 'false'
       # Optional Namespace cache; its native fallback uses retired actions/cache@v3.
       # - uses: AtomiCloud/actions.cache-go@v1
 
