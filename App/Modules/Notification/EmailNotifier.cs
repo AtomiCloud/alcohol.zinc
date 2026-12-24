@@ -89,7 +89,7 @@ public class EmailNotifier(
       }));
   }
 
-  public async Task NotifySubscriptionPaymentFailed(string userId, string tier, DateTime graceEndsUtc)
+  public async Task NotifySubscriptionPaymentFailed(string userId, string tier, Money amount, DateTime graceEndsUtc)
   {
     await this.SendSafe(userId, EmailTemplates.SubscriptionPaymentFailed,
       EmailTemplates.SubscriptionPaymentFailedSubject,
@@ -99,7 +99,7 @@ public class EmailNotifier(
         UserName = DisplayName(user),
         SupportEmail,
         Tier = FormatTier(tier),
-        Amount = this.PlanPrice(tier),
+        Amount = FormatMoney(amount),
         GraceEndsDate = FormatDate(graceEndsUtc),
       }));
   }

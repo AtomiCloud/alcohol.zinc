@@ -42,6 +42,14 @@ public record PaymentCustomerPrincipal
   public required DateTime UpdatedAt { get; init; }
 }
 
+// A webhook's consent update: the customer after it, and whether the stored
+// consent actually changed (an Airwallex retry of the same event changes nothing).
+public record PaymentConsentUpdate
+{
+  public required PaymentCustomerPrincipal Customer { get; init; }
+  public required bool Changed { get; init; }
+}
+
 // One stored consent (a purpose-scoped Airwallex mandate) of a customer.
 public record StoredPaymentConsent
 {

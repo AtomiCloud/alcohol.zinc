@@ -138,7 +138,7 @@ public class ChargeStoredConsentTests
     public Task<Result<PaymentCustomer?>> GetById(Guid id) => throw new NotImplementedException();
     public Task<Result<IEnumerable<PaymentCustomerPrincipal>>> Search(PaymentCustomerSearch search) => throw new NotImplementedException();
     public Task<Result<PaymentCustomerPrincipal>> Create(string userId, string airwallexCustomerId) => throw new NotImplementedException();
-    public Task<Result<PaymentCustomerPrincipal?>> UpdatePaymentConsentByAirwallexCustomerId(
+    public Task<Result<PaymentConsentUpdate?>> UpdatePaymentConsentByAirwallexCustomerId(
       string airwallexCustomerId, string? paymentConsentId, PaymentConsentStatus? consentStatus, ConsentPurpose purpose) => throw new NotImplementedException();
     public Task<Result<PaymentCustomerPrincipal?>> DisablePaymentConsentAsync(string userId, ConsentPurpose purpose, string expectedConsentId) => throw new NotImplementedException();
   }

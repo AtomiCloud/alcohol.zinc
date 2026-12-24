@@ -67,7 +67,7 @@ public class PaymentService(
 
   // Update payment consent from webhook; the purpose is derived from the
   // consent's merchant_trigger_reason (scheduled -> Subscription).
-  public Task<Result<PaymentCustomerPrincipal?>> UpdatePaymentConsentAsync(
+  public Task<Result<PaymentConsentUpdate?>> UpdatePaymentConsentAsync(
     string airwallexCustomerId,
     string? paymentConsentId,
     PaymentConsentStatus? consentStatus,

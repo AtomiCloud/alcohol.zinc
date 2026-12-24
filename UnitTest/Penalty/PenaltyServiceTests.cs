@@ -367,6 +367,22 @@ public class PenaltyServiceTests
   }
 
   [Fact]
+  public async Task ProcessOneThrows_OnTheLastAttempt_FailsAndEmails()
+  {
+    var p1 = Pending(attempts: 4);
+    var repo = new FakePenaltyRepository(p1);
+    var payment = FakePaymentService.ThrowsOnFirstThenSucceeds(new Exception("malformed response"), "pi_ok");
+    var notifier = new RecordingEmailNotifier();
+    var svc = Build(repo, payment, notifier);
+
+    var res = await svc.ProcessPending(batchSize: 10, maxAttempts: 5);
+
+    res.IsSuccess().Should().BeTrue();
+    repo.MarkFailedCalls.Should().ContainSingle().Which.Id.Should().Be(p1.Id);
+    notifier.PenaltyFailed.Should().ContainSingle().Which.UserId.Should().Be("user-1");
+  }
+
+  [Fact]
   public async Task ConfirmFailsAfterCreate_PersistsIntentId_SoRetryDoesNotRecreate()
   {
     // Regression (Airwallex duplicate_request): create-intent succeeded but the follow-up

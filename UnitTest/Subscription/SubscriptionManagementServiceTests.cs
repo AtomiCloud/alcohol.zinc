@@ -454,6 +454,39 @@ public class SubscriptionManagementServiceTests
   }
 
   [Fact]
+  public async Task RepeatedCancelAndDowngrade_EmailOnce()
+  {
+    var notifier = new RecordingEmailNotifier();
+    var repo = new FakeSubscriptionRepository(Row("u1", "pro", SubscriptionStatus.Active));
+    var svc = Svc(repo, FakeSubscriptionPaymentService.Succeeds("unused"), notifier: notifier);
+    (await svc.Cancel("u1")).IsSuccess().Should().BeTrue();
+    (await svc.Cancel("u1")).IsSuccess().Should().BeTrue();
+    notifier.SubscriptionChanged.Should().ContainSingle("the second cancel changed nothing");
+
+    notifier = new RecordingEmailNotifier();
+    repo = new FakeSubscriptionRepository(Row("u2", "ultimate", SubscriptionStatus.Active));
+    svc = Svc(repo, FakeSubscriptionPaymentService.Succeeds("unused"), notifier: notifier);
+    (await svc.ChangeTier("u2", "pro")).IsSuccess().Should().BeTrue();
+    (await svc.ChangeTier("u2", "pro")).IsSuccess().Should().BeTrue();
+    notifier.SubscriptionChanged.Should().ContainSingle("the second downgrade changed nothing");
+  }
+
+  [Fact]
+  public async Task Cancel_InGrace_EmailsNoPastDate()
+  {
+    var notifier = new RecordingEmailNotifier();
+    var before = DateTime.UtcNow;
+    var repo = new FakeSubscriptionRepository(
+      Row("u1", "pro", SubscriptionStatus.Grace, periodEnd: DateTime.UtcNow.AddDays(-1)));
+
+    (await Svc(repo, FakeSubscriptionPaymentService.Succeeds("unused"), notifier: notifier).Cancel("u1"))
+      .IsSuccess().Should().BeTrue();
+
+    notifier.SubscriptionChanged.Should().ContainSingle()
+      .Which.Effective.Should().BeOnOrAfter(before, "the period already ended; it stops now");
+  }
+
+  [Fact]
   public async Task EmailMatrix_SubscribeEmailsReceipt_CancelAndDowngradeEmailConfirmation()
   {
     // First subscribe -> one purchase receipt with the charged amount.

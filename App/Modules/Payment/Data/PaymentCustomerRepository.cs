@@ -134,7 +134,7 @@ public class PaymentCustomerRepository(MainDbContext db, ILogger<PaymentCustomer
     }
   }
 
-  public async Task<Result<PaymentCustomerPrincipal?>> UpdatePaymentConsentByAirwallexCustomerId(
+  public async Task<Result<PaymentConsentUpdate?>> UpdatePaymentConsentByAirwallexCustomerId(
     string airwallexCustomerId,
     string? paymentConsentId,
     PaymentConsentStatus? consentStatus,
@@ -153,7 +153,7 @@ public class PaymentCustomerRepository(MainDbContext db, ILogger<PaymentCustomer
       if (data == null)
       {
         logger.LogWarning("PaymentCustomer not found for AirwallexCustomerId: {AirwallexCustomerId}", airwallexCustomerId);
-        return (PaymentCustomerPrincipal?)null;
+        return (PaymentConsentUpdate?)null;
       }
 
       // Convert enum to string for database storage
@@ -161,6 +161,9 @@ public class PaymentCustomerRepository(MainDbContext db, ILogger<PaymentCustomer
       var now = DateTime.UtcNow;
 
       var consent = data.Consents.FirstOrDefault(c => c.Purpose == (int)purpose);
+      var changed = paymentConsentId == null
+        ? consent != null
+        : consent == null || consent.ConsentId != paymentConsentId || consent.Status != statusString;
       if (paymentConsentId == null)
       {
         if (consent != null) db.PaymentConsents.Remove(consent);
@@ -191,7 +194,7 @@ public class PaymentCustomerRepository(MainDbContext db, ILogger<PaymentCustomer
 
       logger.LogInformation("PaymentConsent updated for AirwallexCustomerId: {AirwallexCustomerId}", airwallexCustomerId);
 
-      return updated.Entity.ToPrincipal();
+      return new PaymentConsentUpdate { Customer = updated.Entity.ToPrincipal(), Changed = changed };
     }
     catch (Exception e)
     {
