@@ -1,3 +1,10 @@
+## [1.65.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.64.1...v1.65.0) (2026-12-24)
+
+
+### ✨ Features ✨
+
+* new account emails, each sent once ([#153](https://github.com/AtomiCloud/alcohol.zinc/issues/153)) ([3103182](https://github.com/AtomiCloud/alcohol.zinc/commit/31031829375947e48cf8e35d0f21b8dfdf977965))
+
 ## [1.64.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.64.0...v1.64.1) (2026-12-24)
 
 
