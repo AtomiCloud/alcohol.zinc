@@ -1,3 +1,10 @@
+## [1.64.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.64.0...v1.64.1) (2026-12-24)
+
+
+### 🐛 Bug Fixes 🐛
+
+* **docker:** install dotnet-ef for the target in the migration image ([580b0b1](https://github.com/AtomiCloud/alcohol.zinc/commit/580b0b14c511ee7e50045acf5a4d6e8fbb441172))
+
 ## [1.64.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.63.0...v1.64.0) (2026-12-23)
 
 
