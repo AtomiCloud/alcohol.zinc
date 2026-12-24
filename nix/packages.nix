@@ -6,9 +6,9 @@ let
       rec {
 
         dotnetlint = atomi-lint.dotnetlint.override { dotnetPackage = nix-2505.dotnet; };
-        helmlint = atomi.helmlint.override { helmPackage = infrautils; };
 
         inherit
+          helmlint
           infrautils
           atomiutils
           infralint
