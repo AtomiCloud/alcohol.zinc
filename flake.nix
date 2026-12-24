@@ -8,7 +8,7 @@
     # registry
     nixpkgs.url = "nixpkgs/nixos-unstable";
     nixpkgs-2505.url = "nixpkgs/nixos-25.05";
-    atomipkgs.url = "github:AtomiCloud/nix-registry/v3";
+    atomipkgs.url = "github:AtomiCloud/nix-registry/v6";
 
     # Faster dotnetlint only (registry v6). The rest of the tools stay on v3, so nothing else moves.
     atomipkgs-lint.url = "github:AtomiCloud/nix-registry/v6";
