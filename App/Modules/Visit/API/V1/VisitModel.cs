@@ -6,7 +6,8 @@ public record RecordVisitReq(
 
 public record VisitDayRes(
   string Date,
-  bool Ticked // in the current run
+  bool Ticked, // a visit in the current run
+  bool Vacation // a vacation day: keeps the run alive, never ticked
 );
 
 public record VisitStreakRes(

@@ -2,6 +2,7 @@ using CSharp_Result;
 using Domain.Exceptions;
 using Domain.Visit;
 using UnitTest.NfcTag;
+using UnitTest.Protection;
 
 namespace UnitTest.Visit;
 
@@ -104,6 +105,61 @@ public class VisitStreakTests
   }
 
   [Fact]
+  public void VacationDays_BridgeTheGap_WithoutCounting()
+  {
+    // Visits Mon to Wed, vacation Thu to Sat, visit Sun: 4, not 1.
+    var s = VisitStreakCalculator.Compute([D(-6), D(-5), D(-4), Today], Today, [(D(-3), D(-1))]);
+
+    s.Current.Should().Be(4);
+    s.Best.Should().Be(4);
+    s.Last7Days.Select(d => d.Ticked).Should().Equal(true, true, true, false, false, false, true);
+    s.Last7Days.Select(d => d.Vacation).Should().Equal(false, false, false, true, true, true, false);
+  }
+
+  [Fact]
+  public void OngoingVacation_KeepsTheRun_BeforeTodaysVisit()
+  {
+    // Visited up to 4 days ago, on vacation since then through today, no visit yet today.
+    var s = VisitStreakCalculator.Compute([D(-5), D(-4)], Today, [(D(-3), D(2))]);
+
+    s.Current.Should().Be(2);
+    s.Last7Days.Select(d => d.Ticked).Should().Equal(false, true, true, false, false, false, false);
+  }
+
+  [Fact]
+  public void VacationEndedBeforeYesterday_StillNeedsAVisit()
+  {
+    // A missed day after the vacation breaks the run as usual.
+    var missed = VisitStreakCalculator.Compute([D(-6), D(-5)], Today, [(D(-4), D(-3))]);
+    missed.Current.Should().Be(0);
+    missed.Best.Should().Be(2);
+
+    // A gap only partly covered by vacation also breaks the run.
+    var partly = VisitStreakCalculator.Compute([D(-6), D(-5), Today], Today, [(D(-4), D(-2))]);
+    partly.Current.Should().Be(1);
+
+    // A vacation booked for the future does not save an old run.
+    var future = VisitStreakCalculator.Compute([D(-6), D(-5)], Today, [(D(10), D(12))]);
+    future.Current.Should().Be(0);
+    future.Last7Days.Should().OnlyContain(d => !d.Vacation);
+  }
+
+  [Fact]
+  public async Task Service_UsesTheUsersVacations_NotOtherUsers()
+  {
+    var vacations = new FakeVacationRepository()
+      .WithActive(User, D(-3), D(-1))
+      .WithActive("someone-else", D(-6), D(-4));
+    var (svc, repo) = Make(Singapore, vacations);
+    repo.Rows.UnionWith([(User, D(-6)), (User, D(-5)), (User, D(-4))]);
+
+    var s = await svc.Record(User, Today, Utc(Today, 9, 0, Singapore));
+
+    s.Get().Current.Should().Be(4);
+    s.Get().Last7Days.Select(d => d.Vacation).Should().Equal(false, false, false, true, true, true, false);
+  }
+
+  [Fact]
   public async Task SameDayTwice_IsOneVisit()
   {
     var (svc, repo) = Make(Singapore);
@@ -184,10 +240,10 @@ public class VisitStreakTests
     repo.Rows.Should().HaveCount(1);
   }
 
-  private static (VisitService, FakeVisitRepository) Make(string timezone)
+  private static (VisitService, FakeVisitRepository) Make(string timezone, FakeVacationRepository? vacations = null)
   {
     var repo = new FakeVisitRepository();
-    return (new VisitService(repo, new FakeAllowanceService(timezone)), repo);
+    return (new VisitService(repo, vacations ?? new FakeVacationRepository(), new FakeAllowanceService(timezone)), repo);
   }
 
   private static DateTime Utc(DateOnly date, int hour, int minute, string timezone)

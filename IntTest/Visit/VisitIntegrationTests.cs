@@ -1,4 +1,5 @@
 using App.Modules.Users.Data;
+using App.Modules.Vacation.Data;
 using App.Modules.Visit.Data;
 using App.StartUp.Database;
 using App.StartUp.Options;
@@ -47,7 +48,8 @@ public class VisitIntegrationTests : IAsyncLifetime
 
   private static VisitRepository Repo(MainDbContext db) => new(db, NullLogger<VisitRepository>.Instance);
 
-  private VisitService Service() => new(Repo(_db), new SingaporeToday());
+  private VisitService Service() =>
+    new(Repo(_db), new VacationRepository(_db, NullLogger<VacationRepository>.Instance), new SingaporeToday());
 
   private async Task<string> SeedUser()
   {
@@ -120,6 +122,31 @@ public class VisitIntegrationTests : IAsyncLifetime
     synced.Current.Should().Be(3);
     synced.Best.Should().Be(4);
     synced.Last7Days.Select(d => d.Ticked).Should().Equal(false, false, false, false, true, true, true);
+  }
+
+  [SkippableFact]
+  public async Task StoredVacation_BridgesTheGap_AndOtherUsersDoNot()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var svc = Service();
+    var user = await SeedUser();
+    var other = await SeedUser();
+    var now = Utc(Today, 9, 0);
+    _db.VacationPeriods.Add(new VacationPeriodData
+    { UserId = user, StartDate = Today.AddDays(-3), EndDate = Today.AddDays(-1), Timezone = Singapore });
+    _db.VacationPeriods.Add(new VacationPeriodData
+    { UserId = other, StartDate = Today.AddDays(-6), EndDate = Today.AddDays(-5), Timezone = Singapore });
+    await _db.SaveChangesAsync();
+
+    // Visits Mon to Wed, vacation Thu to Sat, visit Sun.
+    foreach (var d in new[] { -6, -5, -4 })
+      await svc.Record(user, Today.AddDays(d), now);
+    var s = (await svc.Record(user, Today, now)).Get();
+
+    s.Current.Should().Be(4);
+    s.Last7Days.Select(d => d.Vacation).Should().Equal(false, false, false, true, true, true, false);
+    (await svc.Record(other, Today, now)).Get().Last7Days.Select(d => d.Vacation)
+      .Should().Equal(true, true, false, false, false, false, false);
   }
 
   [SkippableFact]

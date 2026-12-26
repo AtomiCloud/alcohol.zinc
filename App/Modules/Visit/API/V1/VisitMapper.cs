@@ -12,6 +12,6 @@ public static class VisitMapper
       s.Today.ToStandardDateFormat(),
       s.LastVisit?.ToStandardDateFormat(),
       s.PreviousVisit?.ToStandardDateFormat(),
-      s.Last7Days.Select(d => new VisitDayRes(d.Date.ToStandardDateFormat(), d.Ticked)).ToList()
+      s.Last7Days.Select(d => new VisitDayRes(d.Date.ToStandardDateFormat(), d.Ticked, d.Vacation)).ToList()
     );
 }

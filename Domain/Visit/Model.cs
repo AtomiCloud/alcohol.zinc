@@ -30,4 +30,5 @@ public record VisitStreak
   public required List<VisitDay> Last7Days { get; init; }
 }
 
-public record VisitDay(DateOnly Date, bool Ticked);
+// Vacation: the user was on vacation that day. It keeps the run alive but is never Ticked.
+public record VisitDay(DateOnly Date, bool Ticked, bool Vacation);
