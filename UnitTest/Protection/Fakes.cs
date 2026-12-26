@@ -144,6 +144,14 @@ public sealed class FakeVacationRepository : IVacationRepository
     return Task.FromResult<Result<List<VacationPrincipal>>>(list);
   }
 
+  public Task<Result<List<VacationPrincipal>>> ListOverlapping(string userId, DateOnly start, DateOnly end)
+  {
+    var list = ActiveByUser.TryGetValue(userId, out var v)
+      ? v.Where(x => x.Record.StartDate <= end && start <= x.Record.EndDate).ToList()
+      : [];
+    return Task.FromResult<Result<List<VacationPrincipal>>>(list);
+  }
+
   // Convenience: seed one active vacation window for a user.
   public FakeVacationRepository WithActive(string userId, DateOnly start, DateOnly end, string timezone = "UTC")
   {

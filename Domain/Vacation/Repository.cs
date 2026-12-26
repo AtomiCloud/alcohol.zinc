@@ -14,6 +14,8 @@ public interface IVacationRepository
   Task<Result<int>> DeleteStartingAfter(string userId, DateOnly day);
   Task<Result<List<VacationPrincipal>>> Search(VacationSearch search);
   Task<Result<List<VacationPrincipal>>> ListActiveForUserOnDate(string userId, DateOnly date);
+  // The user's vacations that touch any day from start to end, both inclusive.
+  Task<Result<List<VacationPrincipal>>> ListOverlapping(string userId, DateOnly start, DateOnly end);
   Task<Result<int>> CountWindowsForYear(string userId, int year);
   Task<Result<bool>> HasOverlap(string userId, DateOnly start, DateOnly end);
 }

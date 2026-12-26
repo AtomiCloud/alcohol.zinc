@@ -166,6 +166,22 @@ public class VacationRepository(MainDbContext db, ILogger<VacationRepository> lo
     }
   }
 
+  public async Task<Result<List<VacationPrincipal>>> ListOverlapping(string userId, DateOnly start, DateOnly end)
+  {
+    try
+    {
+      var items = await db.VacationPeriods.AsNoTracking()
+        .Where(x => x.UserId == userId && x.StartDate <= end && x.EndDate >= start)
+        .ToListAsync();
+      return items.Select(x => x.ToPrincipal()).ToList();
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "ListOverlapping failed for UserId={UserId} Start={Start} End={End}", userId, start, end);
+      throw;
+    }
+  }
+
   public async Task<Result<int>> CountWindowsForYear(string userId, int year)
   {
     try
