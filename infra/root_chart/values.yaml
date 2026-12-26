@@ -31,8 +31,10 @@ bromine:
 api:
   enabled: true
   annotations:
+    # A normal resource in the last wave, not a Sync hook: Argo updates the
+    # server in place after the migration (wave 3) instead of deleting and
+    # recreating it, which left pichu without zinc-api when a sync stalled.
     argocd.argoproj.io/sync-wave: '4'
-    argocd.argoproj.io/hook: Sync
     drop_log: 'true'
   nameOverride: 'zinc-api'
 
