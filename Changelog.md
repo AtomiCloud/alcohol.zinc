@@ -1,3 +1,11 @@
+## [1.65.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.65.0...v1.65.1) (2026-12-26)
+
+
+### 🐛 Bug Fixes 🐛
+
+* deploy zinc-api as a normal resource, not an Argo Sync hook ([#156](https://github.com/AtomiCloud/alcohol.zinc/issues/156)) ([49f9454](https://github.com/AtomiCloud/alcohol.zinc/commit/49f94544bbc7dfaa32ab63252da23aeeb33462e0)), closes [#221](https://github.com/AtomiCloud/alcohol.zinc/issues/221) [#175](https://github.com/AtomiCloud/alcohol.zinc/issues/175)
+* keep the visit streak alive across vacation days ([#157](https://github.com/AtomiCloud/alcohol.zinc/issues/157)) ([e348fa3](https://github.com/AtomiCloud/alcohol.zinc/commit/e348fa383b14eaf5a3f0505d05347a6491035dd7))
+
 ## [1.65.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.64.1...v1.65.0) (2026-12-24)
 
 
