@@ -1,3 +1,10 @@
+## [1.67.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.66.0...v1.67.0) (2026-12-27)
+
+
+### ✨ Features ✨
+
+* ask friends to join a quest from the invite sheet ([38dce04](https://github.com/AtomiCloud/alcohol.zinc/commit/38dce0434d4230f48eac9a650e7ed8d090e0ce59))
+
 ## [1.66.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.65.1...v1.66.0) (2026-12-27)
 
 
