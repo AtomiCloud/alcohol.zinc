@@ -1,3 +1,15 @@
+## [1.66.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.65.1...v1.66.0) (2026-12-27)
+
+
+### ✨ Features ✨
+
+* friend quests are free group habits with phone pushes ([502001a](https://github.com/AtomiCloud/alcohol.zinc/commit/502001a725cc5cf70b628bb811a593d91f1f098c))
+
+
+### 🐛 Bug Fixes 🐛
+
+* say a quest link expired only when it has ([8caec34](https://github.com/AtomiCloud/alcohol.zinc/commit/8caec3481a428a557c0df390758db18bc7979c02))
+
 ## [1.65.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.65.0...v1.65.1) (2026-12-26)
 
 
