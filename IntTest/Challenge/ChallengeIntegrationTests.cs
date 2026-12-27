@@ -306,6 +306,32 @@ public class ChallengeIntegrationTests : IAsyncLifetime
   }
 
   [SkippableFact]
+  public async Task WithGraceDaysOff_AMissStartsTheStreakAgain_AndTheSwitchLocksAtTheStart()
+  {
+    Skip.If(_conn == null, SkipReason);
+    await User("mia");
+    await User("sam");
+    var id = await Create("mia", Walk() with { AllowGrace = false });
+    (await Quests().Update("mia", id, Walk())).Get()!.Principal.Record.AllowGrace.Should().BeTrue();
+    (await Quests().Update("mia", id, Walk() with { AllowGrace = false })).Get().Should().NotBeNull();
+    await Join("sam", await Link("mia", id));
+    (await Quests().Update("mia", id, Walk())).FailureOrDefault().Should().BeOfType<ChallengeException>()
+      .Which.Error.Should().Be(ChallengeError.Locked);
+    var (mia, sam) = (await HabitOf("mia", id), await HabitOf("sam", id));
+
+    // Monday: both walk. Tuesday: Sam forgets, and with no grace days the streak starts again.
+    await Day(Now);
+    await Report("mia", mia, SgAt(1, 18));
+    await Report("sam", sam, SgAt(1, 18));
+    await Day(SgAt(2, 1));
+    await Report("mia", mia, SgAt(2, 18));
+    await Day(SgAt(3, 3));
+    (await _db.ChallengeDays.AsNoTracking().OrderBy(d => d.Date).Select(d => d.StreakAfter).ToListAsync())
+      .Should().Equal(1, 0);
+    (await Quests().View("mia", id, SgAt(3, 9))).Get()!.Grace.Should().Be(new GraceWeek(0, 0));
+  }
+
+  [SkippableFact]
   public async Task ARestingFriend_StopsCounting_AfterThreeMisses()
   {
     Skip.If(_conn == null, SkipReason);

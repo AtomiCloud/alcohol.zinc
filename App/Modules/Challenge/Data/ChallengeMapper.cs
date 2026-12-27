@@ -30,6 +30,7 @@ public static class ChallengeMapper
     data.AllowNfc = record.AllowNfc;
     data.AllowStrava = record.AllowStrava;
     data.AutoLetIn = record.AutoLetIn;
+    data.AllowGrace = record.AllowGrace;
     return data;
   }
 
@@ -46,6 +47,7 @@ public static class ChallengeMapper
     AllowNfc = data.AllowNfc,
     AllowStrava = data.AllowStrava,
     AutoLetIn = data.AutoLetIn,
+    AllowGrace = data.AllowGrace,
   };
 
   public static ChallengePrincipal ToPrincipal(this ChallengeData data) => new()

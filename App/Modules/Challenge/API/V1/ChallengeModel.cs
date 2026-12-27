@@ -17,7 +17,8 @@ public record CreateChallengeReq(
   bool AllowStrava,
   bool AutoLetIn,
   string Timezone,       // the host's, locked for the quest
-  bool? ShareDone        // the host's Strava consent, when AllowStrava
+  bool? ShareDone,       // the host's Strava consent, when AllowStrava
+  bool? AllowGrace = null // grace days; on when not sent
 );
 
 public record UpdateChallengeReq(
@@ -31,7 +32,8 @@ public record UpdateChallengeReq(
   int LengthDays,
   bool AllowNfc,
   bool AllowStrava,
-  bool AutoLetIn
+  bool AutoLetIn,
+  bool? AllowGrace = null // on when not sent
 );
 
 // Only the fields given change. ClearOwnGoal: back to the quest goal.
@@ -77,13 +79,14 @@ public record ChallengeRes(
   Guid Id, string Name, string? Cover, string Habit, decimal? GoalAmount, string? GoalUnit, string? Activity,
   string Task, string[] DaysOfWeek, int LengthDays, bool AllowNfc, bool AllowStrava, bool AutoLetIn, string Status,
   string? StartDate, string? EndDate, int? DayNumber, UserRefRes Host, Guid? PreviousId, Guid? NextId,
-  StreakRes Streak, GraceRes Grace, MeRes Me, TodayRes? Today, List<MemberRes> Members, List<UserRefRes> Requests);
+  StreakRes Streak, GraceRes Grace, MeRes Me, TodayRes? Today, List<MemberRes> Members, List<UserRefRes> Requests,
+  bool AllowGrace);
 
 public record ChallengeListRes(List<ChallengeRes> Quests);
 
 public record QuestSummaryRes(Guid Id, string Name, string? Cover, string Task, string Habit, decimal? GoalAmount,
   string? GoalUnit, string? Activity, string[] DaysOfWeek, int LengthDays, string Status, string? StartDate,
-  bool AllowNfc, bool AllowStrava, bool AutoLetIn);
+  bool AllowNfc, bool AllowStrava, bool AutoLetIn, bool AllowGrace);
 
 public record JoinPreviewRes(QuestSummaryRes Quest, UserRefRes Inviter, List<UserRefRes> Members, int MemberCount,
   string? MyStatus, bool Full, bool CanUseStrava, DateTime ExpiresAt);
