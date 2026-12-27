@@ -1,3 +1,10 @@
+## [1.68.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.67.0...v1.68.0) (2026-12-27)
+
+
+### ✨ Features ✨
+
+* let a quest host turn grace days off ([#160](https://github.com/AtomiCloud/alcohol.zinc/issues/160)) ([3e1576f](https://github.com/AtomiCloud/alcohol.zinc/commit/3e1576fc4f0940cda12c4d61776c2dc54046d221))
+
 ## [1.67.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.66.0...v1.67.0) (2026-12-27)
 
 
