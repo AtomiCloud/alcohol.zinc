@@ -38,6 +38,7 @@ public class ChallengeData
   public bool AllowNfc { get; set; }
   public bool AllowStrava { get; set; }
   public bool AutoLetIn { get; set; } = true;
+  public bool AllowGrace { get; set; } = true;
 
   public int Status { get; set; }
   public DateOnly? StartDate { get; set; }

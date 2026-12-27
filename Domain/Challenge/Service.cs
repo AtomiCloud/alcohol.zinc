@@ -561,7 +561,7 @@ public class ChallengeService(
       strava.IsSuccess() && strava.Get(), c.Principal.HostUserId == userId);
 
     var week = TeamStreak.WeekOf(today);
-    var total = TeamStreak.GracePool(Spans(c), week);
+    var total = GracePool(c, week);
     var used = c.Principal.Status == ChallengeStatus.Waiting
       ? 0
       : ((List<ChallengeDayPrincipal>)await repo.ListDays(c.Principal.Id))
@@ -601,7 +601,7 @@ public class ChallengeService(
 
     var stored = (List<ChallengeDayPrincipal>)await repo.ListDays(p.Id);
     var graceLeft = dates.Select(d => TeamStreak.WeekOf(d.Item1)).Distinct().ToDictionary(w => w,
-      w => TeamStreak.GracePool(Spans(c), w) - stored.Where(s => TeamStreak.WeekOf(s.Date) == w).Sum(s => s.GraceUsed));
+      w => GracePool(c, w) - stored.Where(s => TeamStreak.WeekOf(s.Date) == w).Sum(s => s.GraceUsed));
     var verdicts = TeamStreak.ConfirmInOrder(p.Streak, dates, graceLeft);
     if (verdicts.Count == 0) return 0;
 
@@ -1037,11 +1037,16 @@ public class ChallengeService(
   private static bool SameLocked(ChallengeRecord a, ChallengeRecord b) =>
     a.Habit == b.Habit && a.GoalAmount == b.GoalAmount && a.GoalUnit == b.GoalUnit && a.Activity == b.Activity &&
     a.LengthDays == b.LengthDays && a.AllowNfc == b.AllowNfc && a.AllowStrava == b.AllowStrava &&
+    a.AllowGrace == b.AllowGrace &&
     a.DaysOfWeek.ToHashSet().SetEquals(b.DaysOfWeek);
 
   // A member's quest dates: from their first date until the day before they left.
   private static bool IsOn(Challenge c, ChallengeParticipantPrincipal m, DateOnly d) =>
     c.Principal.IsScheduledOn(d) && m.StartsOn is { } s && d >= s && (m.LeftOn == null || d < m.LeftOn);
+
+  // The group's grace days for a week; none when the host turned them off.
+  private static int GracePool(Challenge c, DateOnly week) =>
+    c.Principal.Record.AllowGrace ? TeamStreak.GracePool(Spans(c), week) : 0;
 
   private static IEnumerable<(DateOnly, DateOnly?)> Spans(Challenge c) =>
     c.Participants.Where(p => p.StartsOn != null && p.Status is ParticipantStatus.Joined or ParticipantStatus.Left)

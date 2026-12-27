@@ -161,6 +161,9 @@ namespace App.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
+                    b.Property<bool>("AllowGrace")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("AllowNfc")
                         .HasColumnType("boolean");
 

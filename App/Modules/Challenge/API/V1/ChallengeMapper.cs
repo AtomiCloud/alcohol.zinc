@@ -27,6 +27,7 @@ public static class ChallengeApiMapper
     AllowNfc = req.AllowNfc,
     AllowStrava = req.AllowStrava,
     AutoLetIn = req.AutoLetIn,
+    AllowGrace = req.AllowGrace ?? true,
   };
 
   public static ChallengeRecord ToRecord(this UpdateChallengeReq req) => new()
@@ -42,6 +43,7 @@ public static class ChallengeApiMapper
     AllowNfc = req.AllowNfc,
     AllowStrava = req.AllowStrava,
     AutoLetIn = req.AutoLetIn,
+    AllowGrace = req.AllowGrace ?? true,
   };
 
   public static string ToRes(this ChallengeStatus s) => s.ToString().ToLowerInvariant();
@@ -67,13 +69,13 @@ public static class ChallengeApiMapper
           t.Members.Select(m => new MemberTodayRes(m.User.ToRes(), m.Status, m.Nudged, m.CanNudge)).ToList())
         : null,
       c.Members().Select(m => new MemberRes(m.User.ToRes(), m.User.UserId == p.HostUserId, m.JoinedAtUtc)).ToList(),
-      v.Requests.Select(u => u.ToRes()).ToList());
+      v.Requests.Select(u => u.ToRes()).ToList(), r.AllowGrace);
   }
 
   public static QuestSummaryRes ToSummaryRes(this ChallengePrincipal p) => new(p.Id, p.Record.Name, p.Record.Cover,
     p.Record.Task, p.Record.Habit, p.Record.GoalAmount, p.Record.GoalUnit, p.Record.Activity, p.Record.DaysOfWeek,
     p.Record.LengthDays, p.Status.ToRes(), D(p.StartDate), p.Record.AllowNfc, p.Record.AllowStrava,
-    p.Record.AutoLetIn);
+    p.Record.AutoLetIn, p.Record.AllowGrace);
 
   public static JoinPreviewRes ToRes(this JoinPreview p)
   {

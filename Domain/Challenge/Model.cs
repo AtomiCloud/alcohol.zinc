@@ -29,6 +29,9 @@ public record ChallengeRecord
   // Off: the host lets each new friend in.
   public bool AutoLetIn { get; init; } = true;
 
+  // Grace days (1 per friend each week, shared). The host may turn them off; locks at the start.
+  public bool AllowGrace { get; init; } = true;
+
   // "Walk 20 min", "Run 1 km", "Read".
   public string Task => GoalAmount is { } a && GoalUnit is { } u
     ? $"{Habit} {a.ToString("0.##", CultureInfo.InvariantCulture)} {u}"
