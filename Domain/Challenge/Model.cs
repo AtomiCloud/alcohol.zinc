@@ -171,6 +171,23 @@ public record ChallengeNudgePrincipal(Guid ChallengeId, string TargetUserId, Dat
 public record ChallengeLinkPrincipal(string Code, Guid ChallengeId, string UserId, DateTime CreatedAtUtc,
   DateTime ExpiresAtUtc);
 
+// A friend asked straight from the invite sheet ("Mia asks you"). One per quest and friend; asking
+// again refreshes it. Code is the asker's link, so joining works as through the link, and the ask
+// ends with it.
+public enum AskStatus
+{
+  Pending = 0,
+  NotNow = 1,
+}
+
+public record ChallengeAskRecord(Guid ChallengeId, string FromUserId, string ToUserId, string Code,
+  DateTime AskedAtUtc, DateTime ExpiresAtUtc, AskStatus Status);
+
+public record ChallengeAskPrincipal(Guid Id, ChallengeAskRecord Record);
+
+// An ask as the asked friend sees it: the quest and who asked.
+public record QuestAsk(ChallengeAskPrincipal Ask, Challenge Challenge, FriendUser From);
+
 public record ChallengeSearch
 {
   public required string UserId { get; init; }
@@ -189,6 +206,7 @@ public static class ChallengeRules
   public static readonly string[] GoalUnits = ["km", "mi", "min"];
   public static readonly string[] Activities = ["run", "walk", "ride", "swim"];
   public static readonly TimeSpan LinkLifetime = TimeSpan.FromDays(7);
+  public const int MaxAsksAtOnce = 50;
 
   // After this many missed dates in a row a friend rests and stops counting, until they check in.
   public const int RestAfterMisses = 3;

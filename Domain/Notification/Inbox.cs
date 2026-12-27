@@ -13,6 +13,7 @@ public static class InboxKinds
   public const string CharityDecommissioned = "charity_decommissioned"; // A charity your habits give to no longer takes donations
   public const string ChallengeDay = "challenge_day"; // One item per quest and date: progress, nudges, streak
   public const string ChallengeRequest = "challenge_request"; // To the host: Actor wants in
+  public const string ChallengeAsk = "challenge_ask"; // Actor asks you to join their quest
   public const string ChallengeJoined = "challenge_joined"; // Actor joined your quest, or you're in
   public const string ChallengeResults = "challenge_results"; // The quest ended
   public const string StravaDone = "strava_done"; // One per habit and day: Strava completed it (kept 7 days)

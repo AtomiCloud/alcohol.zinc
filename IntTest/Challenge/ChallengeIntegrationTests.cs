@@ -435,4 +435,56 @@ public class ChallengeIntegrationTests : IAsyncLifetime
     (await Quests().UpdateMe("sam", plain, null, null, false, true)).FailureOrDefault().Should()
       .BeOfType<ChallengeException>().Which.Reason.Should().Be("quest");
   }
+
+  private async Task Friends(string a, string b)
+  {
+    _db.Friendships.Add(new FriendshipData { UserId = a, FriendUserId = b });
+    _db.Friendships.Add(new FriendshipData { UserId = b, FriendUserId = a });
+    await _db.SaveChangesAsync();
+  }
+
+  [SkippableFact]
+  public async Task AskingFriends_ReachesOnlyFriends_OncePerQuest_AndJoiningOrNotNowEndsIt()
+  {
+    Skip.If(_conn == null, SkipReason);
+    await User("mia");
+    await User("sam");
+    await User("jo");
+    await User("lee");
+    await Friends("mia", "sam");
+    await Friends("mia", "lee");
+    var id = await Create("mia");
+    _pushes.Clock = Now;
+
+    // Jo is not Mia's friend, so only Sam and Lee are asked.
+    (await Quests().AskFriends("mia", id, ["sam", "jo", "lee", "mia"], Now)).Get().Should().Be(2);
+    (await Quests().ListAsks("jo", Now)).Get().Should().BeEmpty();
+    var samAsk = (await Quests().ListAsks("sam", Now)).Get().Should().ContainSingle().Subject;
+    (samAsk.From.Username, samAsk.Ask.Record.Code).Should().Be(("mia", await Link("mia", id)));
+    (await _db.InboxNotifications.CountAsync(i => i.UserId == "sam" && i.Kind == InboxKinds.ChallengeAsk)).Should().Be(1);
+    await Quests().Tick(Now);
+    _pushes.Sent.Where(p => p.Token == "token-sam").Select(p => p.Message.Title).Should().Equal("mia asks you");
+
+    // Asking again an hour later reaches nobody twice.
+    (await Quests().AskFriends("mia", id, ["sam"], Now.AddHours(1))).Get().Should().Be(0);
+    await Quests().Tick(Now.AddHours(1));
+    _pushes.Sent.Count(p => p.Token == "token-sam").Should().Be(1);
+
+    // Sam joins with the ask, as through Mia's link: the quest starts and the ask is gone.
+    (await Join("sam", samAsk.Ask.Record.Code)).Started.Should().BeTrue();
+    (await Quests().ListAsks("sam", Now)).Get().Should().BeEmpty();
+
+    // Lee says Not now: gone from Lee's list. Only Lee can answer Lee's ask.
+    var leeAsk = (await Quests().ListAsks("lee", Now)).Get().Single().Ask.Id;
+    (await Quests().NotNowAsk("sam", leeAsk)).Get().Should().BeNull();
+    (await Quests().NotNowAsk("lee", leeAsk)).Get().Should().NotBeNull();
+    (await Quests().ListAsks("lee", Now)).Get().Should().BeEmpty();
+
+    // Only members ask, and an ask ends with the asker's link.
+    (await Quests().AskFriends("jo", id, ["sam"], Now)).Get().Should().BeNull();
+    (await Quests().AskFriends("sam", id, ["mia"], Now)).Get().Should().Be(0, "Mia is already in");
+    await Friends("sam", "jo");
+    (await Quests().AskFriends("sam", id, ["jo"], Now)).Get().Should().Be(1);
+    (await Quests().ListAsks("jo", Now.AddDays(7))).Get().Should().BeEmpty();
+  }
 }

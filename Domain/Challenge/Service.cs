@@ -68,6 +68,14 @@ public interface IChallengeService : ICheckObserver
 
   Task<Result<Unit?>> LetIn(string userId, Guid challengeId, string askerUserId, DateTime nowUtc);
   Task<Result<Unit?>> NotNow(string userId, Guid challengeId, string askerUserId);
+
+  // Asking friends straight from the invite sheet. Null: not a member of a live quest. Returns how
+  // many were newly asked.
+  Task<Result<int?>> AskFriends(string userId, Guid challengeId, List<string> friendUserIds, DateTime nowUtc);
+
+  // The quests friends asked me to join, still open to me, newest first.
+  Task<Result<List<QuestAsk>>> ListAsks(string userId, DateTime nowUtc);
+  Task<Result<Unit?>> NotNowAsk(string userId, Guid askId);
   Task<Result<Unit?>> Leave(string userId, Guid challengeId, DateTime nowUtc);
   Task<Result<Unit?>> Cancel(string userId, Guid challengeId);
   Task<Result<Guid?>> GoAgain(string userId, Guid challengeId, DateTime nowUtc);
@@ -305,6 +313,76 @@ public class ChallengeService(
     var declined = await repo.Decline(challengeId, askerUserId);
     if (declined.IsFailure()) return declined.FailureOrDefault();
     return declined.Get() ? new Unit() : (Unit?)null;
+  }
+
+  public async Task<Result<int?>> AskFriends(string userId, Guid challengeId, List<string> friendUserIds,
+    DateTime nowUtc)
+  {
+    var ids = friendUserIds.Where(id => !string.IsNullOrWhiteSpace(id) && id != userId).Distinct().ToList();
+    if (ids.Count == 0 || ids.Count > ChallengeRules.MaxAsksAtOnce)
+      return new InvalidRequestException("userIds", $"Ask 1 to {ChallengeRules.MaxAsksAtOnce} friends");
+    var linked = await Link(userId, challengeId, nowUtc);
+    if (linked.IsFailure()) return linked.FailureOrDefault();
+    if (linked.Get() is not { } link) return (int?)null;
+    if ((Challenge?)await repo.Get(challengeId) is not { } c) return (int?)null;
+    if (c.Members().Count >= ChallengeRules.MaxMembers) return new ChallengeException(ChallengeError.QuestFull);
+    var timezones = (Dictionary<string, string>)await repo.ListTimezones(ids);
+    var me = c.Participants.First(p => p.User.UserId == userId);
+    var asked = 0;
+    foreach (var id in ids)
+    {
+      if (c.Participants.Any(p => p.User.UserId == id && p.Status is ParticipantStatus.Joined or ParticipantStatus.Asked))
+        continue;
+      var relation = await users.Relation(userId, id);
+      if (relation.IsFailure()) return relation.FailureOrDefault();
+      if (relation.Get() != FriendRelation.Friend) continue;
+      var upserted = await repo.UpsertAsk(new ChallengeAskRecord(challengeId, userId, id, link.Code, nowUtc,
+        link.ExpiresAtUtc, AskStatus.Pending));
+      if (upserted.IsFailure()) return upserted.FailureOrDefault();
+      if (!upserted.Get().New) continue;
+      asked++;
+      await Notify(id, new InboxNotificationRecord
+      {
+        Kind = InboxKinds.ChallengeAsk, Title = ChallengeTexts.AsksYou(me.User.Username),
+        Body = c.Principal.Record.Name, ActorUserId = userId,
+        Data = JsonSerializer.Serialize(new { challengeId, code = link.Code }, Json),
+        DedupeKey = $"{InboxKinds.ChallengeAsk}:{challengeId}:{id}",
+      }, upsert: true);
+      await Enqueue(new QuestPushRecord
+      {
+        UserId = id, Kind = QuestPushKinds.Asked, ChallengeId = challengeId, ActorUserId = userId,
+        Timezone = timezones.GetValueOrDefault(id, me.Timezone), NotBeforeUtc = nowUtc,
+        DedupeKey = $"{QuestPushKinds.Asked}:{challengeId}:{id}",
+      });
+    }
+
+    return asked;
+  }
+
+  public async Task<Result<List<QuestAsk>>> ListAsks(string userId, DateTime nowUtc)
+  {
+    var asks = await repo.ListAsks(userId, nowUtc);
+    if (asks.IsFailure()) return asks.FailureOrDefault();
+    var shown = new List<QuestAsk>();
+    foreach (var ask in asks.Get())
+    {
+      if ((Challenge?)await repo.Get(ask.Record.ChallengeId) is not { } c) continue;
+      if (c.Principal.Status is ChallengeStatus.Ended or ChallengeStatus.Cancelled) continue;
+      if (c.Participants.Any(p => p.User.UserId == userId && p.Status != ParticipantStatus.Left)) continue;
+      var from = c.Participants.FirstOrDefault(p =>
+        p.User.UserId == ask.Record.FromUserId && p.Status == ParticipantStatus.Joined);
+      if (from == null) continue;
+      shown.Add(new QuestAsk(ask, c, from.User));
+    }
+
+    return shown;
+  }
+
+  public async Task<Result<Unit?>> NotNowAsk(string userId, Guid askId)
+  {
+    var set = await repo.SetAskStatus(askId, userId, AskStatus.NotNow);
+    if (set.IsFailure()) return set.FailureOrDefault();
+    return set.Get() ? new Unit() : (Unit?)null;
   }
 
   public async Task<Result<Unit?>> Leave(string userId, Guid challengeId, DateTime nowUtc)
@@ -713,6 +791,11 @@ public class ChallengeService(
     var name = c.Principal.Record.Name;
     var me = c.Participants.FirstOrDefault(p => p.User.UserId == r.UserId);
     var actor = c.Participants.FirstOrDefault(p => p.User.UserId == r.ActorUserId)?.User;
+    if (r.Kind == QuestPushKinds.Asked)
+      return me is null or { Status: ParticipantStatus.Left } && actor != null &&
+             c.Principal.Status is ChallengeStatus.Waiting or ChallengeStatus.Active
+        ? new Composed(ChallengeTexts.AsksYou(actor.Username), name, true)
+        : null;
     if (me == null || (me.Record.Muted && r.Kind != QuestPushKinds.LetIn)) return null;
     switch (r.Kind)
     {

@@ -105,6 +105,34 @@ public class ChallengeController(IChallengeService service, IAuthHelper authHelp
     return this.ReturnUnitNullableResult(result, NotFound(id));
   }
 
+  // Asks friends straight from the invite sheet: each gets "Mia asks you" in Inbox, on their
+  // Friends tab and as a push (once per quest). Friends only; others are skipped.
+  [Authorize, HttpPost("{userId}/{id:guid}/ask")]
+  public async Task<ActionResult<AskFriendsRes>> AskFriends(string userId, Guid id, [FromBody] AskFriendsReq req)
+  {
+    var result = await this.GuardAsync(userId)
+      .ThenAwait(_ => service.AskFriends(userId, id, req.UserIds ?? [], DateTime.UtcNow))
+      .Then(n => n is { } asked ? new AskFriendsRes(asked) : null, Errors.MapNone);
+    return this.ReturnNullableResult(result, NotFound(id));
+  }
+
+  // The quests friends asked me to join, still open to me, newest first.
+  [Authorize, HttpGet("{userId}/asks")]
+  public async Task<ActionResult<QuestAsksRes>> ListAsks(string userId)
+  {
+    var result = await this.GuardAsync(userId)
+      .ThenAwait(_ => service.ListAsks(userId, DateTime.UtcNow))
+      .Then(l => new QuestAsksRes(l.Select(a => a.ToRes()).ToList()), Errors.MapNone);
+    return this.ReturnResult(result);
+  }
+
+  [Authorize, HttpPost("{userId}/asks/{askId:guid}/not-now")]
+  public async Task<ActionResult> NotNowAsk(string userId, Guid askId)
+  {
+    var result = await this.GuardAsync(userId).ThenAwait(_ => service.NotNowAsk(userId, askId));
+    return this.ReturnUnitNullableResult(result, NotFound(askId));
+  }
+
   [Authorize, HttpPost("{userId}/{id:guid}/leave")]
   public async Task<ActionResult> Leave(string userId, Guid id)
   {

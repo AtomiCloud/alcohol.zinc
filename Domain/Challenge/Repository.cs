@@ -83,6 +83,11 @@ public interface IChallengeRepository
   Task<Result<ChallengeLinkPrincipal>> CreateLink(ChallengeLinkPrincipal link);
   Task<Result<ChallengeLinkPrincipal?>> GetLink(string code);
 
+  // Asks: New is true when this friend was not already asked (pending) for the quest.
+  Task<Result<(ChallengeAskPrincipal Ask, bool New)>> UpsertAsk(ChallengeAskRecord record);
+  Task<Result<List<ChallengeAskPrincipal>>> ListAsks(string toUserId, DateTime nowUtc);
+  Task<Result<bool>> SetAskStatus(Guid askId, string toUserId, AskStatus status);
+
   // Adds the push unless one with its DedupeKey exists (null then).
   Task<Result<QuestPushPrincipal?>> EnqueuePush(QuestPushRecord record);
   Task<Result<List<QuestPushPrincipal>>> ListDuePushes(DateTime nowUtc, int limit);

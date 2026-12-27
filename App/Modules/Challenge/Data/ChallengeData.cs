@@ -178,3 +178,28 @@ public class QuestPushData
   public DateTime? SentAtUtc { get; set; }
   public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
+
+// A friend asked straight from the invite sheet. Unique on (ChallengeId, ToUserId).
+public class ChallengeAskData
+{
+  [Key]
+  public Guid Id { get; set; }
+
+  public required Guid ChallengeId { get; set; }
+  public virtual ChallengeData? Challenge { get; set; }
+
+  [MaxLength(128)]
+  public required string FromUserId { get; set; }
+  public virtual UserData? FromUser { get; set; }
+
+  [MaxLength(128)]
+  public required string ToUserId { get; set; }
+  public virtual UserData? ToUser { get; set; }
+
+  [MaxLength(32)]
+  public required string Code { get; set; }
+
+  public DateTime AskedAtUtc { get; set; }
+  public DateTime ExpiresAtUtc { get; set; }
+  public int Status { get; set; }
+}

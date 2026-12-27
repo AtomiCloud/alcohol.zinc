@@ -13,6 +13,7 @@ public static class QuestPushKinds
   public const string PlusOne = "plus_one"; // next morning, silent; buzzes at 7, 30 and 100
   public const string EndsSoon = "ends_soon"; // 3 days before the end, once
   public const string WantsIn = "wants_in"; // host only
+  public const string Asked = "asked"; // a friend asks you to join, once per quest
   public const string Joined = "joined"; // silent, except the first join that starts the quest
   public const string LetIn = "let_in"; // to the friend the host let in
   public const string SendAgain = "send_again"; // nobody joined in 2 days, to the host, once

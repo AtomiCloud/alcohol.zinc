@@ -43,6 +43,17 @@ public record JoinRes(Guid ChallengeId, string Status, Guid? HabitId);
 
 public record NudgeReq(string TargetUserId);
 
+// "Ask friends" on the invite sheet: friends' user IDs, 1 to 50.
+public record AskFriendsReq(List<string> UserIds);
+
+public record AskFriendsRes(int Asked);
+
+// "Mia asks you": join with Code, as through Mia's link.
+public record QuestAskRes(Guid Id, string Code, UserRefRes From, QuestSummaryRes Quest, int MemberCount,
+  DateTime ExpiresAt);
+
+public record QuestAsksRes(List<QuestAskRes> Asks);
+
 public record NudgeRes(string Delivery);
 
 public record GoAgainRes(Guid ChallengeId);
