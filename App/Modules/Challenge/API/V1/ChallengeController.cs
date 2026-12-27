@@ -1,6 +1,7 @@
 using System.Net.Mime;
 using App.Error.V1;
 using App.Modules.Common;
+using App.StartUp.Services;
 using App.StartUp.Services.Auth;
 using App.Utility;
 using Asp.Versioning;
@@ -8,29 +9,24 @@ using CSharp_Result;
 using Domain.Challenge;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace App.Modules.Challenge.API.V1;
 
-// Challenges: one shared habit in a circle. Check-ins use the habit endpoints.
+// Friend quests: one shared habit, one group streak. Check-ins use the habit endpoints.
 [ApiVersion(1.0)]
 [ApiController]
 [Consumes(MediaTypeNames.Application.Json)]
 [Route("api/v{version:apiVersion}/[controller]")]
-public class ChallengeController(
-  IChallengeService service,
-  IAuthHelper authHelper,
-  CreateChallengeReqValidator createValidator,
-  JoinChallengeReqValidator joinValidator
-) : AtomiControllerBase(authHelper)
+public class ChallengeController(IChallengeService service, IAuthHelper authHelper) : AtomiControllerBase(authHelper)
 {
-  [Authorize, HttpGet("{userId}/slots")]
-  public async Task<ActionResult<ChallengeSlotsRes>> Slots(string userId)
+  // My quests, and the ones I asked to join, newest first.
+  [Authorize, HttpGet("{userId}")]
+  public async Task<ActionResult<ChallengeListRes>> List(string userId)
   {
     var result = await this.GuardAsync(userId)
-      .ThenAwait(_ => service.Slots(userId))
-      .ThenAwait(s => service.PersonalHabits(userId).Then(p =>
-        new ChallengeSlotsRes(s.Tier, s.Used, s.Limit, s.NextOpensOn?.ToString("yyyy-MM-dd"),
-          new PersonalSlotsRes(p.Used, p.Limit == int.MaxValue ? null : p.Limit)), Errors.MapNone));
+      .ThenAwait(_ => service.List(userId, DateTime.UtcNow))
+      .Then(l => new ChallengeListRes(l.Select(v => v.ToRes()).ToList()), Errors.MapNone);
     return this.ReturnResult(result);
   }
 
@@ -39,8 +35,7 @@ public class ChallengeController(
   {
     var now = DateTime.UtcNow;
     var result = await this.GuardAsync(userId)
-      .ThenAwait(_ => createValidator.ValidateAsyncResult(req, "Invalid CreateChallengeReq"))
-      .ThenAwait(_ => service.Create(userId, req.CircleId, req.ToRecord(), req.TeamUserIds, req.Habit.ToDomain(), now))
+      .ThenAwait(_ => service.Create(userId, req.ToRecord(), req.Timezone, req.ShareDone, now))
       .ThenAwait(c => service.View(userId, c.Principal.Id, now))
       .Then(v => v?.ToRes(), Errors.MapNone);
     return this.ReturnNullableResult(result, NotFound(Guid.Empty));
@@ -55,42 +50,25 @@ public class ChallengeController(
     return this.ReturnNullableResult(result, NotFound(id));
   }
 
-  // For circle members who were asked; same result and rules as joining both.
-  [Authorize, HttpPost("{userId}/{id:guid}/join")]
-  public async Task<ActionResult<JoinRes>> Join(string userId, Guid id, [FromBody] JoinChallengeReq req)
+  // Host only. Name, cover and Auto let people in change any time; the rest lock at the start.
+  [Authorize, HttpPut("{userId}/{id:guid}")]
+  public async Task<ActionResult<ChallengeRes>> Update(string userId, Guid id, [FromBody] UpdateChallengeReq req)
   {
     var result = await this.GuardAsync(userId)
-      .ThenAwait(_ => joinValidator.ValidateAsyncResult(req, "Invalid JoinChallengeReq"))
-      .ThenAwait(_ => service.Join(userId, id, req.Habit.ToDomain(), DateTime.UtcNow))
-      .Then(o => o?.ToRes(), Errors.MapNone);
+      .ThenAwait(_ => service.Update(userId, id, req.ToRecord()))
+      .ThenAwait(c => c == null
+        ? Task.FromResult<Result<QuestView?>>((QuestView?)null)
+        : service.View(userId, id, DateTime.UtcNow))
+      .Then(v => v?.ToRes(), Errors.MapNone);
     return this.ReturnNullableResult(result, NotFound(id));
   }
 
-  [Authorize, HttpPost("{userId}/{id:guid}/decline")]
-  public async Task<ActionResult> Decline(string userId, Guid id)
+  // My own settings: mute, own goal, Strava consent ("Share my done tick").
+  [Authorize, HttpPut("{userId}/{id:guid}/me")]
+  public async Task<ActionResult> UpdateMe(string userId, Guid id, [FromBody] UpdateMeReq req)
   {
-    var result = await this.GuardAsync(userId).ThenAwait(_ => service.Decline(userId, id));
-    return this.ReturnUnitNullableResult(result, NotFound(id));
-  }
-
-  [Authorize, HttpPost("{userId}/{id:guid}/withdraw")]
-  public async Task<ActionResult> Withdraw(string userId, Guid id)
-  {
-    var result = await this.GuardAsync(userId).ThenAwait(_ => service.Withdraw(userId, id, DateTime.UtcNow));
-    return this.ReturnUnitNullableResult(result, NotFound(id));
-  }
-
-  [Authorize, HttpPost("{userId}/{id:guid}/cancel")]
-  public async Task<ActionResult> Cancel(string userId, Guid id)
-  {
-    var result = await this.GuardAsync(userId).ThenAwait(_ => service.Cancel(userId, id, DateTime.UtcNow));
-    return this.ReturnUnitNullableResult(result, NotFound(id));
-  }
-
-  [Authorize, HttpPut("{userId}/{id:guid}/mute")]
-  public async Task<ActionResult> Mute(string userId, Guid id, [FromBody] MuteReq req)
-  {
-    var result = await this.GuardAsync(userId).ThenAwait(_ => service.Mute(userId, id, req.Muted));
+    var result = await this.GuardAsync(userId)
+      .ThenAwait(_ => service.UpdateMe(userId, id, req.Muted, req.OwnGoal, req.ClearOwnGoal == true, req.ShareDone));
     return this.ReturnUnitNullableResult(result, NotFound(id));
   }
 
@@ -103,6 +81,55 @@ public class ChallengeController(
     return this.ReturnNullableResult(result, NotFound(id));
   }
 
+  // My own share link (every member has one, for 7 days).
+  [Authorize, HttpGet("{userId}/{id:guid}/link")]
+  public async Task<ActionResult<LinkRes>> Link(string userId, Guid id)
+  {
+    var result = await this.GuardAsync(userId)
+      .ThenAwait(_ => service.Link(userId, id, DateTime.UtcNow))
+      .Then(l => l?.ToRes(), Errors.MapNone);
+    return this.ReturnNullableResult(result, NotFound(id));
+  }
+
+  [Authorize, HttpPost("{userId}/{id:guid}/requests/{askerUserId}/let-in")]
+  public async Task<ActionResult> LetIn(string userId, Guid id, string askerUserId)
+  {
+    var result = await this.GuardAsync(userId).ThenAwait(_ => service.LetIn(userId, id, askerUserId, DateTime.UtcNow));
+    return this.ReturnUnitNullableResult(result, NotFound(id));
+  }
+
+  [Authorize, HttpPost("{userId}/{id:guid}/requests/{askerUserId}/not-now")]
+  public async Task<ActionResult> NotNow(string userId, Guid id, string askerUserId)
+  {
+    var result = await this.GuardAsync(userId).ThenAwait(_ => service.NotNow(userId, id, askerUserId));
+    return this.ReturnUnitNullableResult(result, NotFound(id));
+  }
+
+  [Authorize, HttpPost("{userId}/{id:guid}/leave")]
+  public async Task<ActionResult> Leave(string userId, Guid id)
+  {
+    var result = await this.GuardAsync(userId).ThenAwait(_ => service.Leave(userId, id, DateTime.UtcNow));
+    return this.ReturnUnitNullableResult(result, NotFound(id));
+  }
+
+  // Host only, before anyone joined.
+  [Authorize, HttpPost("{userId}/{id:guid}/cancel")]
+  public async Task<ActionResult> Cancel(string userId, Guid id)
+  {
+    var result = await this.GuardAsync(userId).ThenAwait(_ => service.Cancel(userId, id));
+    return this.ReturnUnitNullableResult(result, NotFound(id));
+  }
+
+  // "Go again": the same friends, goal and streak, from tomorrow. Repeating returns the same quest.
+  [Authorize, HttpPost("{userId}/{id:guid}/again")]
+  public async Task<ActionResult<GoAgainRes>> GoAgain(string userId, Guid id)
+  {
+    var result = await this.GuardAsync(userId)
+      .ThenAwait(_ => service.GoAgain(userId, id, DateTime.UtcNow))
+      .Then(n => n is { } next ? new GoAgainRes(next) : null, Errors.MapNone);
+    return this.ReturnNullableResult(result, NotFound(id));
+  }
+
   [Authorize, HttpPost("{userId}/{id:guid}/nudge")]
   public async Task<ActionResult<NudgeRes>> Nudge(string userId, Guid id, [FromBody] NudgeReq req)
   {
@@ -112,6 +139,42 @@ public class ChallengeController(
     return this.ReturnResult(result);
   }
 
+  // The join screen for a link.
+  [Authorize, HttpGet("{userId}/link/{code}")]
+  public async Task<ActionResult<JoinPreviewRes>> Preview(string userId, string code)
+  {
+    var result = await this.GuardAsync(userId)
+      .ThenAwait(_ => service.Preview(userId, code, DateTime.UtcNow))
+      .Then(p => p.ToRes(), Errors.MapNone);
+    return this.ReturnResult(result);
+  }
+
+  // Joins (or asks to join, when the host lets people in). Repeating returns the same result.
+  [Authorize, HttpPost("{userId}/join")]
+  public async Task<ActionResult<JoinRes>> Join(string userId, [FromBody] JoinReq req)
+  {
+    var result = await this.GuardAsync(userId)
+      .ThenAwait(_ => service.Join(userId, req.Code, req.Timezone, req.ShareDone, DateTime.UtcNow))
+      .Then(o => o.ToRes(), Errors.MapNone);
+    return this.ReturnResult(result);
+  }
+
+  // Public (argon's page t.lazytax.club/c/{code}): the inviter's username and the quest, never other
+  // names. 404 for an unknown code, 410 only when the link has expired, 409 once the quest ended.
+  // Rate limited per client.
+  [AllowAnonymous, EnableRateLimiting(RateLimitService.PublicLink), HttpGet("link/{code}/preview")]
+  public async Task<ActionResult<LinkPreviewRes>> PreviewLink(string code)
+  {
+    var result = await service.PreviewLink(code, DateTime.UtcNow);
+    if (result.IsSuccess()) return result.Get() is { } p ? this.Ok(p.ToRes()) : this.NotFound();
+    return result.FailureOrDefault() switch
+    {
+      ChallengeException { Error: ChallengeError.InviteExpired } => this.StatusCode(StatusCodes.Status410Gone),
+      ChallengeException => this.StatusCode(StatusCodes.Status409Conflict), // the quest ended
+      var e => throw e,
+    };
+  }
+
   private static EntityNotFound NotFound(Guid id) =>
-    new("Challenge Not Found", typeof(ChallengePrincipal), id.ToString());
+    new("Quest Not Found", typeof(ChallengePrincipal), id.ToString());
 }

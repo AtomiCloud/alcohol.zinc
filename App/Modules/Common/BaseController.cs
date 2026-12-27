@@ -95,23 +95,15 @@ public class AtomiControllerBase(IAuthHelper h) : ControllerBase
 
   private ActionResult MapChallenge(Domain.Challenge.ChallengeException e) => e.Error switch
   {
-    Domain.Challenge.ChallengeError.CircleFull => this.Error(HttpStatusCode.Conflict, new CircleFull()),
+    Domain.Challenge.ChallengeError.QuestFull => this.Error(HttpStatusCode.Conflict, new QuestFull()),
     Domain.Challenge.ChallengeError.InviteExpired => this.Error(HttpStatusCode.Gone, new InviteExpired()),
-    Domain.Challenge.ChallengeError.InviteLinkRevoked => this.Error(HttpStatusCode.Gone, new InviteLinkRevoked()),
-    Domain.Challenge.ChallengeError.InviteCancelled => this.Error(HttpStatusCode.Gone, new InviteCancelled()),
-    Domain.Challenge.ChallengeError.NotCircleOwner => this.Error(HttpStatusCode.Forbidden, new NotCircleOwner()),
-    Domain.Challenge.ChallengeError.SlotsFull => this.Error(HttpStatusCode.Conflict, new ChallengeSlotsFull
-    {
-      Tier = e.Slots?.Tier ?? string.Empty,
-      Used = e.Slots?.Used ?? 0,
-      Limit = e.Slots?.Limit ?? 0,
-      NextOpensOn = e.Slots?.NextOpensOn?.ToString("yyyy-MM-dd"),
-    }),
-    Domain.Challenge.ChallengeError.JoinClosed => this.Error(HttpStatusCode.Conflict, new ChallengeJoinClosed()),
-    Domain.Challenge.ChallengeError.StartTooSoon => this.Error(HttpStatusCode.BadRequest,
-      new ChallengeStartTooSoon { EarliestStartDate = e.EarliestStartDate?.ToString("yyyy-MM-dd") }),
+    Domain.Challenge.ChallengeError.JoinClosed => this.Error(HttpStatusCode.Conflict, new QuestEnded()),
+    Domain.Challenge.ChallengeError.NotHost => this.Error(HttpStatusCode.Forbidden, new NotQuestHost()),
+    Domain.Challenge.ChallengeError.Locked => this.Error(HttpStatusCode.Conflict, new QuestLocked()),
     Domain.Challenge.ChallengeError.HabitLocked => this.Error(HttpStatusCode.Conflict, new ChallengeHabitLocked()),
     Domain.Challenge.ChallengeError.AlreadyNudged => this.Error(HttpStatusCode.Conflict, new AlreadyNudged()),
+    Domain.Challenge.ChallengeError.StravaNotAllowed => this.Error(HttpStatusCode.Conflict,
+      new StravaNotAllowed { Reason = e.Reason ?? string.Empty }),
     _ => this.Error(HttpStatusCode.Conflict, new NudgeNotAllowed { Reason = e.Reason ?? string.Empty }),
   };
 

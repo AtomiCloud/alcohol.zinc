@@ -10,7 +10,8 @@ public class StravaMatcherTests
   private static readonly HashSet<string> Run = ["Run"];
 
   private static MatchHabit Habit(Guid id, int? hour, IReadOnlySet<string>? sports = null, int sortOrder = 0) =>
-    new(id, hour is { } h ? new TimeOnly(h, 0) : null, sortOrder, sports ?? Run);
+    new(id, hour is { } h ? new TimeOnly(h, 0) : null, sortOrder,
+      new StravaSettings { SportTypes = [.. sports ?? Run] });
 
   private static MatchActivity Act(long id, int hour, int minute = 0, string sport = "Run", bool manual = false,
     StravaAssignment? assignment = null) =>
@@ -19,6 +20,19 @@ public class StravaMatcherTests
 
   // Evening's id sorts first, so a matcher ordering by id instead of time gets these wrong.
   private static readonly MatchHabit[] TwoHabits = [Habit(Evening, 18), Habit(Morning, 9)];
+
+  [Fact]
+  public void AQuestGoal_TakesOnlyARunThatReachesIt()
+  {
+    // A quest's "Run 1 km": the morning 800 m run is too short, the evening 1.4 km run counts.
+    var quest = new MatchHabit(Morning, null, 0,
+      new StravaSettings { SportTypes = ["Run"], MinDistanceM = 1000 });
+    var shortRun = Act(1, 7) with { DistanceM = 800 };
+    var longRun = Act(2, 19) with { DistanceM = 1400 };
+
+    StravaMatcher.Match([quest], [shortRun, longRun])
+      .Should().Equal(new Dictionary<long, Guid?> { [1] = null, [2] = Morning });
+  }
 
   [Fact]
   public void EachRun_GoesToTheHabitOfItsTime()

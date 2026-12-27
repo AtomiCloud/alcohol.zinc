@@ -25,8 +25,6 @@ public class EntitlementService(
 
   public Task<Result<Quota>> SkipQuota(string userId) => this.Quota(userId, EntitlementKeys.SkipsMonthly);
 
-  public Task<Result<Quota>> ChallengeQuota(string userId) => this.Quota(userId, EntitlementKeys.ChallengesMax);
-
   public Task<Result<Quota>> VacationWindowQuota(string userId) =>
     this.Quota(userId, EntitlementKeys.VacationWindowsYearly);
 
@@ -57,6 +55,15 @@ public class EntitlementService(
     var (tier, key, limit) = quota.Get();
     if (count.Get() >= limit) return new TierInsufficient(tier, key, limit).ToException();
     return new Unit();
+  }
+
+  public async Task<Result<bool>> Allows(string userId, string feature)
+  {
+    var tier = await subscription.GetUserTier(userId);
+    if (tier.IsFailure()) return tier.FailureOrDefault();
+    var plan = plans.GetPlan(tier.Get());
+    if (plan.IsFailure()) return plan.FailureOrDefault();
+    return plan.Get().Allows(feature);
   }
 
   public async Task<Result<Unit>> EnsureProofPluginAllowed(string userId, PluginManifest plugin)

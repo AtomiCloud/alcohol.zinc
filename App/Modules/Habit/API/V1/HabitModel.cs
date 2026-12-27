@@ -33,7 +33,7 @@ public record HabitRes(
     int SortOrder,           // Position in the user's habit list
     bool Paused,             // No checks and not counted toward the plan's habit limit
     string? PictureKey,      // The habit's picture key; null when none was chosen
-    Guid? ChallengeId = null, // Challenge habit (uses a challenge slot); null for personal habits
+    Guid? ChallengeId = null, // Quest habit: its quest; null for personal habits
     string? StartsOn = null, // yyyy-MM-dd: a challenge habit's first date; null for personal habits
     string? EndsOn = null    // yyyy-MM-dd: a challenge habit's last date; null for personal habits
 );
@@ -60,7 +60,7 @@ public record HabitVersionRes(
     string DeadlineTime,     // Always "23:59": the day ends at local midnight (kept for old app builds)
     string? HabitTime,       // "HH:mm" or null
     string? PictureKey,      // The habit's picture key (same on every version); null when none was chosen
-    Guid? ChallengeId = null, // Challenge habit (uses a challenge slot); null for personal habits
+    Guid? ChallengeId = null, // Quest habit: its quest; null for personal habits
     string? StartsOn = null, // yyyy-MM-dd: a challenge habit's first date; null for personal habits
     string? EndsOn = null    // yyyy-MM-dd: a challenge habit's last date; null for personal habits
 );

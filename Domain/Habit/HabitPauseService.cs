@@ -142,7 +142,7 @@ public class HabitPauseService(
   }
 
   // The user's live (not deleted, not paused) personal habits, oldest first, with their current
-  // versions. Challenge habits use challenge slots: a plan drop never pauses them.
+  // versions. Quest (challenge) habits are free: a plan drop never pauses them.
   private async Task<(List<HabitVersionPrincipal> Versions, List<HabitPrincipal> Live)> Live(string userId)
   {
     var versions = (List<HabitVersionPrincipal>)await habits.SearchHabits(

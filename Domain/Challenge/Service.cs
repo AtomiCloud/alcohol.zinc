@@ -1,426 +1,366 @@
+using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using CSharp_Result;
 using Domain.Check;
-using Domain.Circle;
+using Domain.Device;
 using Domain.Entitlement;
 using Domain.Exceptions;
 using Domain.Friend;
 using Domain.Notification;
+using Domain.Proof;
+using Domain.Strava;
 using Microsoft.Extensions.Logging;
 
 namespace Domain.Challenge;
 
-public record MemberDay(FriendUser User, MemberDayStatus Status, bool Nudged, bool CanNudge, NudgeDelivery? NudgeDelivery);
+// How a friend looks today: done, not_yet or resting. Never why they are not done.
+public record MemberToday(FriendUser User, string Status, bool Nudged, bool CanNudge);
 
-// "waiting" (my check is due), "done" (I'm done, others aren't) or "all_done".
-public record TeamDay(DateOnly Date, int Done, int Taking, List<MemberDay> Members, string Message);
+public record QuestToday(DateOnly Date, int Done, int Taking, List<MemberToday> Members);
 
-public record MyChallenge(ParticipantStatus? Status, Guid? HabitId, string Timezone, int GraceLeft, bool Muted,
-  DateOnly Today, MemberDayStatus TodayStatus, DateOnly? OpenCheckDate, DateTime? SlotOpensAtUtc);
+// TodayStatus: open, done, protected, missed, waiting or not_scheduled (my own check only).
+public record MyQuest(ParticipantStatus? Status, Guid? HabitId, string Timezone, ChallengeParticipantRecord Record,
+  DateOnly Today, DateOnly? StartsOn, string TodayStatus, bool Practice, bool Resting, bool CanUseStrava, bool IsHost);
 
-public record WaitingDate(DateOnly Date, int WaitingFor);
+// The group's grace days this week: 1 per friend, new on Monday.
+public record GraceWeek(int Left, int Total);
 
-public record ChallengeView(Challenge Challenge, MyChallenge Me, TeamDay? Day, List<WaitingDate> WaitingDates);
+public record QuestView(Challenge Challenge, MyQuest Me, int? DayNumber, QuestToday? Today, GraceWeek Grace,
+  List<FriendUser> Requests);
 
-// One date of the team history. Result: waiting, everyone_finished, held or reset. Member status uses
-// the MemberDayStatus names, plus grace_used on the viewer's own row only.
-public record HistoryMember(FriendUser User, string Status);
-public record HistoryDate(DateOnly Date, string Result, int? StreakAfter, bool? MyGraceUsed, List<HistoryMember> Members);
+// What the join screen shows for a link.
+public record JoinPreview(Challenge Challenge, FriendUser Inviter, ParticipantStatus? MyStatus, bool Full,
+  bool CanUseStrava, DateTime ExpiresAtUtc);
 
-// A challenge as circle lists show it. Today: the team count for my today, when I take part.
-// Closing: it ended but my last check is still open. Together and ScheduledDays: for past challenges.
-public record PersonalHabits(int Used, int Limit);
+// What the public web page may show: the inviter, the quest and how many are in. Never other names.
+public record LinkPreview(string InviterUsername, ChallengeRecord Record, int MemberCount, DateTime ExpiresAtUtc);
 
-public record TeamCount(DateOnly Date, int Done, int Taking);
-public record ChallengeSummary(Challenge Challenge, TeamCount? Today, bool Closing, int? Together, int? ScheduledDays);
+// One quest date for the calendar. Result: everyone_finished, covered, held, reset or waiting.
+public record HistoryDate(DateOnly Date, string Result, int? StreakAfter);
 
 public interface IChallengeService : ICheckObserver
 {
-  // The challenges the user can see (one circle, or all their circles), with today's counts.
-  Task<Result<List<ChallengeSummary>>> Summaries(string userId, Guid? circleId, DateTime nowUtc);
+  Task<Result<Challenge>> Create(string userId, ChallengeRecord record, string timezone, bool? shareDone,
+    DateTime nowUtc);
 
-  Task<Result<Challenge>> Create(string userId, Guid circleId, ChallengeRecord record, List<string> teamUserIds,
-    ChallengeHabitChoice habit, DateTime nowUtc);
+  // The user's quests (and the ones they asked to join), each as the quest page shows it.
+  Task<Result<List<QuestView>>> List(string userId, DateTime nowUtc);
 
-  // Null unless the user is in its circle or takes part in it.
-  Task<Result<Challenge?>> Get(string userId, Guid challengeId);
-  Task<Result<Challenge?>> GetAny(Guid challengeId);
-  Task<Result<List<Challenge>>> Search(ChallengeSearch search);
-
-  Task<Result<Unit>> InviteMembers(string hostUserId, Guid challengeId, List<string> userIds, bool notify = true);
-  Task<Result<JoinOutcome>> JoinThroughCircle(string userId, JoinTarget target, ChallengeHabitChoice habit, DateTime nowUtc);
-  Task<Result<JoinOutcome?>> Join(string userId, Guid challengeId, ChallengeHabitChoice habit, DateTime nowUtc);
-  Task<Result<Unit?>> Decline(string userId, Guid challengeId);
-  Task<Result<Unit?>> Withdraw(string userId, Guid challengeId, DateTime nowUtc);
-  Task<Result<Unit?>> Cancel(string userId, Guid challengeId, DateTime nowUtc);
-  Task<Result<Unit?>> Mute(string userId, Guid challengeId, bool muted);
-
-  Task<Result<ChallengeSlots>> Slots(string userId);
-
-  // Personal habits next to challenge slots ("Personal habits: 2 of 2").
-  Task<Result<PersonalHabits>> PersonalHabits(string userId);
-  Task<Result<ChallengeView?>> View(string userId, Guid challengeId, DateTime nowUtc);
+  // Null unless the user is in the quest or asked to join it.
+  Task<Result<QuestView?>> View(string userId, Guid challengeId, DateTime nowUtc);
   Task<Result<List<HistoryDate>?>> History(string userId, Guid challengeId, DateTime nowUtc);
+
+  // Host only. Name, cover and Auto let people in change any time; the rest only before the start.
+  Task<Result<Challenge?>> Update(string userId, Guid challengeId, ChallengeRecord record);
+
+  // My own settings for the quest: mute, own goal, Strava consent.
+  Task<Result<Unit?>> UpdateMe(string userId, Guid challengeId, bool? muted, decimal? ownGoal, bool clearOwnGoal,
+    bool? shareDone);
+
+  // Any member's own share link (made on first ask, for 7 days).
+  Task<Result<ChallengeLinkPrincipal?>> Link(string userId, Guid challengeId, DateTime nowUtc);
+
+  // For the public web page: null for an unknown code; InviteExpired only when it has expired.
+  Task<Result<LinkPreview?>> PreviewLink(string code, DateTime nowUtc);
+  Task<Result<JoinPreview>> Preview(string userId, string code, DateTime nowUtc);
+  Task<Result<JoinOutcome>> Join(string userId, string code, string timezone, bool? shareDone, DateTime nowUtc);
+
+  Task<Result<Unit?>> LetIn(string userId, Guid challengeId, string askerUserId, DateTime nowUtc);
+  Task<Result<Unit?>> NotNow(string userId, Guid challengeId, string askerUserId);
+  Task<Result<Unit?>> Leave(string userId, Guid challengeId, DateTime nowUtc);
+  Task<Result<Unit?>> Cancel(string userId, Guid challengeId);
+  Task<Result<Guid?>> GoAgain(string userId, Guid challengeId, DateTime nowUtc);
+
   Task<Result<NudgeDelivery>> Nudge(string userId, Guid challengeId, string targetUserId, DateTime nowUtc);
 
-  // Closes joining, confirms dates in order (streak, grace days) and releases slots.
+  // Confirms dates in order (streak, grace days), queues the timed pushes and sends due pushes.
   Task<Result<int>> Tick(DateTime nowUtc);
 }
 
 public class ChallengeService(
   IChallengeRepository repo,
-  ICircleRepository circles,
+  IFriendRepository users,
   IEntitlementService entitlement,
-  Habit.IHabitRepository habits,
+  IProofService proofs,
   ICheckSettlePolicy settlePolicy,
   IInboxService inbox,
+  IDeviceService devices,
   ILogger<ChallengeService> logger
 ) : IChallengeService
 {
-  public async Task<Result<Challenge>> Create(string userId, Guid circleId, ChallengeRecord record,
-    List<string> teamUserIds, ChallengeHabitChoice habit, DateTime nowUtc)
+  public const int LinkCodeLength = 10;
+  public const string StravaFeature = "proof.strava";
+
+  // Friends finishing within this wait share one push.
+  public static readonly TimeSpan FinishedWait = TimeSpan.FromMinutes(2);
+  public static readonly TimeSpan SendAgainAfter = TimeSpan.FromDays(2);
+  public static readonly TimeSpan PushTtl = TimeSpan.FromHours(12);
+
+  private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+  public async Task<Result<Challenge>> Create(string userId, ChallengeRecord record, string timezone,
+    bool? shareDone, DateTime nowUtc)
   {
-    var circle = (Circle.Circle?)await circles.Get(circleId);
-    if (circle == null || circle.Members.All(m => m.User.UserId != userId))
-      return new NotFoundException("Circle not found", typeof(CirclePrincipal), circleId.ToString());
-    var isOwner = circle.Principal.OwnerUserId == userId;
-
-    var team = teamUserIds.Where(id => id != userId).Distinct().ToList();
-    if (team.Count == 0) return new InvalidRequestException("teamUserIds", "Choose at least 1 other person");
-    if (!ChallengeRules.AllowedWeeks.Contains(record.Weeks))
-      return new InvalidRequestException("weeks", "Weeks must be 1, 2, 4 or 8");
-    if (!record.IsScheduledOn(record.StartDate))
-      return new InvalidRequestException("startDate", "The start date must be one of the chosen days");
-    var outsiders = team.Where(id => circle.Members.All(m => m.User.UserId != id)).ToList();
-    if (outsiders.Count > 0 && !isOwner) return new ChallengeException(ChallengeError.NotCircleOwner);
-    if (record.OpenToLink && !isOwner) return new ChallengeException(ChallengeError.NotCircleOwner);
-
-    // 48 hours in every time zone the team lives in (and anywhere, for an open link).
-    var zones = (Dictionary<string, string>)await circles.ListTimezones(team);
-    var timezones = team.Select(id => zones.GetValueOrDefault(id, habit.Timezone)).Append(habit.Timezone).ToList();
-    if (record.OpenToLink) timezones.Add(ChallengeRules.EarliestTimezone);
-    if (!ChallengeTiming.StartsInTime(record.StartDate, timezones, nowUtc))
-      return new ChallengeException(ChallengeError.StartTooSoon)
-      {
-        EarliestStartDate = ChallengeTiming.EarliestStart(record.DaysOfWeek, timezones, nowUtc)
-      };
-
-    var quota = await entitlement.ChallengeQuota(userId);
-    if (quota.IsFailure()) return quota.FailureOrDefault();
-    var created = await repo.Create(new CreateChallengeCommand
-    {
-      CircleId = circleId,
-      HostUserId = userId,
-      Record = record,
-      JoinDeadlineUtc = ChallengeTiming.JoinDeadline(record.StartDate, timezones, nowUtc),
-      HostHabit = habit,
-      TeamUserIds = team.Except(outsiders).ToList(),
-      Slots = quota.Get(),
-    });
-    if (created.IsFailure()) return await this.SlotsFailure(userId, created.FailureOrDefault());
+    var invalid = Validate(record with { Name = record.Name.Trim(), Habit = record.Habit.Trim() }, timezone);
+    if (invalid != null) return invalid;
+    var created = await repo.Create(userId, Clean(record), timezone, nowUtc);
+    if (created.IsFailure()) return created.FailureOrDefault();
     var id = created.Get().Id;
-
-    if (outsiders.Count > 0)
+    if (shareDone != null && record.AllowStrava)
     {
-      var invites = await circles.CreateInvites(circleId, userId,
-        outsiders.Select(o => new CircleInviteRecord { InviteeUserId = o, ChallengeId = id }).ToList(),
-        nowUtc + CircleRules.InviteLifetime);
-      if (invites.IsFailure()) return invites.FailureOrDefault();
-      var added = await repo.AddInvited(id, outsiders);
-      if (added.IsFailure()) return added.FailureOrDefault();
-      var host = circle.Members.First(m => m.User.UserId == userId).User;
-      foreach (var i in invites.Get())
-        await CircleService.Notify(logger, inbox, i.Invitee.UserId, new InboxNotificationRecord
-        {
-          Kind = InboxKinds.CircleInvite,
-          Title = $"{host.Username} invited you",
-          Body = $"Join {circle.Principal.Record.Name} and {record.Task}",
-          ActorUserId = userId,
-          Data = JsonSerializer.Serialize(new { inviteId = i.Principal.Id, circleId, challengeId = id }),
-          DedupeKey = $"{InboxKinds.CircleInvite}:{i.Principal.Id}",
-        });
+      // The host's consent; their habit (and its Strava tick) comes when the quest starts.
+      var saved = await repo.UpdateMember(id, userId, new ChallengeParticipantRecord { ShareDone = shareDone });
+      if (saved.IsFailure()) return saved.FailureOrDefault();
     }
 
-    var challenge = (Challenge?)await repo.Get(id);
-    foreach (var member in team.Except(outsiders)) await NotifyChallengeInvite(challenge!, member);
-    return challenge!;
+    return (await repo.Get(id)).Then(c => c!, Errors.MapNone);
   }
 
-  public async Task<Result<List<ChallengeSummary>>> Summaries(string userId, Guid? circleId, DateTime nowUtc)
+  public async Task<Result<List<QuestView>>> List(string userId, DateTime nowUtc)
   {
-    var found = await repo.Search(new ChallengeSearch { UserId = userId, CircleId = circleId });
+    var found = await repo.Search(new ChallengeSearch { UserId = userId });
     if (found.IsFailure()) return found.FailureOrDefault();
-    var list = new List<ChallengeSummary>();
-    foreach (var c in found.Get())
-    {
-      var me = c.Participants.FirstOrDefault(p => p.User.UserId == userId && p.HabitId != null &&
-        p.Record.Status is ParticipantStatus.Joined or ParticipantStatus.Left or ParticipantStatus.Removed);
-      TeamCount? today = null;
-      var closing = false;
-      if (me != null && c.Principal.Status is ChallengeStatus.Active or ChallengeStatus.Ended)
-      {
-        var date = CheckWindow.LocalDate(nowUtc, CheckWindow.Resolve(me.Timezone));
-        var checks = await this.Checks(c, date, date);
-        closing = c.Principal.Status == ChallengeStatus.Ended &&
-                  checks.Any(x => x.HabitId == me.HabitId && x.Status == CheckStatus.Pending);
-        if (c.Principal.Record.IsScheduledOn(date) && (c.Principal.Status == ChallengeStatus.Active || closing))
-        {
-          var taking = Taking(c);
-          today = new TeamCount(date,
-            taking.Count(p => checks.Any(x => x.HabitId == p.HabitId && x.Status == CheckStatus.Done)), taking.Count);
-        }
-      }
-
-      int? together = null, scheduled = null;
-      if (c.Principal.Status is ChallengeStatus.Ended)
-      {
-        var days = (List<ChallengeDayPrincipal>)await repo.ListDays(c.Principal.Id);
-        together = days.Count(d => d.Result == DayResult.EveryoneFinished);
-        var last = c.Principal.EndedOn ?? c.Principal.Record.EndDate;
-        scheduled = c.Principal.Record.ScheduledDates().Count(d => d <= last);
-      }
-
-      list.Add(new ChallengeSummary(c, today, closing, together, scheduled));
-    }
-
-    return list;
+    var views = new List<QuestView>();
+    foreach (var c in found.Get()) views.Add(await ToView(userId, c, nowUtc));
+    return views;
   }
 
-  public async Task<Result<Challenge?>> Get(string userId, Guid challengeId)
+  public async Task<Result<QuestView?>> View(string userId, Guid challengeId, DateTime nowUtc)
   {
-    var challenge = await repo.Get(challengeId);
-    if (challenge.IsFailure() || challenge.Get() is not { } c) return challenge;
-    if (c.Participants.Any(p => p.User.UserId == userId)) return c;
-    var circle = await circles.Get(c.Principal.CircleId);
-    if (circle.IsFailure()) return circle.FailureOrDefault();
-    return circle.Get() is { } ci && ci.Members.Any(m => m.User.UserId == userId) ? c : (Challenge?)null;
-  }
-
-  public Task<Result<Challenge?>> GetAny(Guid challengeId) => repo.Get(challengeId);
-
-  public Task<Result<List<Challenge>>> Search(ChallengeSearch search) => repo.Search(search);
-
-  public async Task<Result<Unit>> InviteMembers(string hostUserId, Guid challengeId, List<string> userIds,
-    bool notify = true)
-  {
-    if (userIds.Count == 0) return new Unit();
-    var added = await repo.AddInvited(challengeId, userIds);
-    if (added.IsFailure()) return added.FailureOrDefault();
-    if (!notify) return new Unit();
-    var challenge = (Challenge?)await repo.Get(challengeId);
-    if (challenge != null)
-      foreach (var u in added.Get())
-        await NotifyChallengeInvite(challenge, u, hostUserId);
-    return new Unit();
-  }
-
-  public async Task<Result<JoinOutcome>> JoinThroughCircle(string userId, JoinTarget target,
-    ChallengeHabitChoice habit, DateTime nowUtc)
-  {
-    var quota = await entitlement.ChallengeQuota(userId);
-    if (quota.IsFailure()) return quota.FailureOrDefault();
-    var joined = await circles.Join(new JoinCommand
-    {
-      UserId = userId,
-      CircleId = target.CircleId,
-      InviteId = target.InviteId,
-      ChallengeId = target.ChallengeId,
-      Habit = habit,
-      Slots = quota.Get(),
-      NowUtc = nowUtc
-    });
-    return joined.IsFailure() ? await this.SlotsFailure(userId, joined.FailureOrDefault()) : joined;
-  }
-
-  public async Task<Result<JoinOutcome?>> Join(string userId, Guid challengeId, ChallengeHabitChoice habit,
-    DateTime nowUtc)
-  {
-    var challenge = (Challenge?)await Get(userId, challengeId);
-    if (challenge == null) return (JoinOutcome?)null;
-    var quota = await entitlement.ChallengeQuota(userId);
-    if (quota.IsFailure()) return quota.FailureOrDefault();
-    var joined = await circles.Join(new JoinCommand
-    {
-      UserId = userId,
-      CircleId = challenge.Principal.CircleId,
-      ChallengeId = challengeId,
-      Habit = habit,
-      Slots = quota.Get(),
-      RequireMember = true,
-      NowUtc = nowUtc
-    });
-    return joined.IsFailure() ? await this.SlotsFailure(userId, joined.FailureOrDefault()) : joined.Get();
-  }
-
-  public async Task<Result<Unit?>> Decline(string userId, Guid challengeId)
-  {
-    var changed = await repo.SetStatus(challengeId, userId, ParticipantStatus.Invited, ParticipantStatus.Declined);
-    if (changed.IsFailure()) return changed.FailureOrDefault();
-    return changed.Get() ? new Unit() : (Unit?)null;
-  }
-
-  public async Task<Result<Unit?>> Withdraw(string userId, Guid challengeId, DateTime nowUtc)
-  {
-    var challenge = (Challenge?)await Get(userId, challengeId);
-    if (challenge == null) return (Unit?)null;
-    if (challenge.Principal.Status != ChallengeStatus.Upcoming || nowUtc >= challenge.Principal.JoinDeadlineUtc)
-      return new ChallengeException(ChallengeError.JoinClosed);
-    var withdrawn = await repo.Withdraw(challengeId, userId);
-    if (withdrawn.IsFailure()) return withdrawn.FailureOrDefault();
-    return withdrawn.Get() ? new Unit() : (Unit?)null;
-  }
-
-  public async Task<Result<Unit?>> Cancel(string userId, Guid challengeId, DateTime nowUtc)
-  {
-    var challenge = (Challenge?)await Get(userId, challengeId);
-    if (challenge == null) return (Unit?)null;
-    if (challenge.Principal.HostUserId != userId)
-      return new InvalidRequestException("challengeId", "Only the host can cancel the challenge");
-    var host = challenge.Participants.First(p => p.User.UserId == userId);
-    var started = CheckWindow.LocalDate(nowUtc, CheckWindow.Resolve(host.Timezone)) >= challenge.Principal.Record.StartDate;
-    if (challenge.Principal.Status is not (ChallengeStatus.Upcoming or ChallengeStatus.Active) || started)
-      return new InvalidRequestException("challengeId", "A challenge can only be cancelled before it starts");
-    // The host knows; everyone else hears who cancelled (not "We needed 2 people").
-    return await CancelAndTell(challenge, nowUtc, $"{host.User.Username} cancelled the challenge", userId)
-      ? new Unit()
-      : (Unit?)null;
-  }
-
-  public async Task<Result<Unit?>> Mute(string userId, Guid challengeId, bool muted)
-  {
-    var changed = await repo.SetMuted(challengeId, userId, muted);
-    if (changed.IsFailure()) return changed.FailureOrDefault();
-    return changed.Get() ? new Unit() : (Unit?)null;
-  }
-
-  public async Task<Result<ChallengeSlots>> Slots(string userId)
-  {
-    var quota = await entitlement.ChallengeQuota(userId);
-    if (quota.IsFailure()) return quota.FailureOrDefault();
-    var held = await repo.ListHeldSlots(userId);
-    if (held.IsFailure()) return held.FailureOrDefault();
-    var used = held.Get().Where(h => h.HabitId != null).ToList();
-    var next = used.Where(h => h.EndsOn != null).Select(h => (DateOnly?)h.EndsOn!.Value.AddDays(1)).Min();
-    return new ChallengeSlots(quota.Get().Tier, used.Count, quota.Get().Limit, next);
-  }
-
-  public async Task<Result<PersonalHabits>> PersonalHabits(string userId)
-  {
-    var quota = await entitlement.HabitQuota(userId);
-    if (quota.IsFailure()) return quota.FailureOrDefault();
-    var used = await habits.CountHabitsForUser(userId);
-    if (used.IsFailure()) return used.FailureOrDefault();
-    return new PersonalHabits(used.Get(), quota.Get().Limit);
-  }
-
-  public async Task<Result<ChallengeView?>> View(string userId, Guid challengeId, DateTime nowUtc)
-  {
-    var found = await Get(userId, challengeId);
-    if (found.IsFailure()) return found.FailureOrDefault();
-    if (found.Get() is not { } c) return (ChallengeView?)null;
-    var me = c.Participants.FirstOrDefault(p => p.User.UserId == userId);
-    var zones = (Dictionary<string, string>)await circles.ListTimezones([userId]);
-    var myTz = me?.Timezone ?? zones.GetValueOrDefault(userId, "UTC");
-    var today = CheckWindow.LocalDate(nowUtc, CheckWindow.Resolve(myTz));
-
-    var taking = Taking(c);
-    var from = c.Principal.Streak.ConfirmedThrough?.AddDays(1) ?? c.Principal.Record.StartDate;
-    var to = today.AddDays(1) < c.Principal.Record.EndDate ? today.AddDays(1) : c.Principal.Record.EndDate;
-    var checks = await this.Checks(c, from < today ? from : today, to);
-    var nudges = (List<ChallengeNudgePrincipal>)await repo.ListNudges(challengeId, today.AddDays(-1), today.AddDays(1));
-
-    TeamDay? day = null;
-    if (c.Principal.Status is ChallengeStatus.Active or ChallengeStatus.Ended && c.Principal.Record.IsScheduledOn(today))
-    {
-      var iTakePart = me?.Record.Status == ParticipantStatus.Joined;
-      var members = taking.Select(p =>
-      {
-        var status = StatusOn(p, today, checks, nowUtc);
-        var theirToday = CheckWindow.LocalDate(nowUtc, CheckWindow.Resolve(p.Timezone));
-        var nudged = nudges.Any(n => n.TargetUserId == p.User.UserId && n.Date == today);
-        var can = iTakePart && p.User.UserId != userId && status == MemberDayStatus.Open && theirToday == today &&
-                  !nudged && !p.Record.Muted;
-        return new MemberDay(p.User, status, nudged, can, can ? NudgeDelivery.Inbox : null);
-      }).ToList();
-      var done = members.Count(m => m.Status == MemberDayStatus.Done);
-      var mine = members.FirstOrDefault(m => m.User.UserId == userId)?.Status;
-      var message = done == members.Count ? "all_done" : mine == MemberDayStatus.Done ? "done" : "waiting";
-      day = new TeamDay(today, done, members.Count, members, message);
-    }
-
-    var waiting = new List<WaitingDate>();
-    for (var d = from; d < today && d <= c.Principal.Record.EndDate; d = d.AddDays(1))
-    {
-      if (!c.Principal.Record.IsScheduledOn(d)) continue;
-      var open = taking.Count(p => StatusOn(p, d, checks, nowUtc) is MemberDayStatus.Open or MemberDayStatus.Waiting);
-      if (open > 0) waiting.Add(new WaitingDate(d, open));
-    }
-
-    var myStatus = me is { HabitId: not null } && c.Principal.Record.IsScheduledOn(today)
-      ? StatusOn(me, today, checks, nowUtc)
-      : MemberDayStatus.NotScheduled;
-    var openCheck = me is { HabitId: { } habitId }
-      ? checks.Where(x => x.HabitId == habitId && x.Status == CheckStatus.Pending).Select(x => (DateOnly?)x.Date).Min()
-      : null;
-    var slotOpens = openCheck is { } oc && me?.Record.Status is ParticipantStatus.Left or ParticipantStatus.Removed
-      ? CheckWindow.For(oc, CheckWindow.Resolve(myTz)).DeadlineUtc + CheckWindow.Grace
-      : (DateTime?)null;
-    var myView = new MyChallenge(me?.Record.Status, me?.HabitId, myTz, me is { HasGrace: true } ? 1 : 0,
-      me?.Record.Muted ?? false, today, myStatus, openCheck, slotOpens);
-    return new ChallengeView(c, myView, day, waiting);
+    var c = await Visible(userId, challengeId);
+    if (c.IsFailure()) return c.FailureOrDefault();
+    return c.Get() is { } found ? await ToView(userId, found, nowUtc) : (QuestView?)null;
   }
 
   public async Task<Result<List<HistoryDate>?>> History(string userId, Guid challengeId, DateTime nowUtc)
   {
-    var found = await Get(userId, challengeId);
+    var found = await Visible(userId, challengeId);
     if (found.IsFailure()) return found.FailureOrDefault();
     if (found.Get() is not { } c) return (List<HistoryDate>?)null;
-    var me = c.Participants.FirstOrDefault(p => p.User.UserId == userId);
+    var me = c.Participants.First(p => p.User.UserId == userId);
+    var today = CheckWindow.LocalDate(nowUtc, CheckWindow.Resolve(me.Timezone));
     var days = ((List<ChallengeDayPrincipal>)await repo.ListDays(challengeId)).ToDictionary(d => d.Date);
-    var last = c.Principal.EndedOn ?? c.Principal.Record.EndDate;
-    var latest = c.Participants.Where(p => p.HabitId != null)
-      .Select(p => CheckWindow.LocalDate(nowUtc, CheckWindow.Resolve(p.Timezone))).DefaultIfEmpty(DateOnly.MinValue).Max();
-    if (latest < last) last = latest;
-    var checks = await this.Checks(c, c.Principal.Record.StartDate, last);
-
-    var dates = new List<HistoryDate>();
-    foreach (var d in c.Principal.Record.ScheduledDates().Where(d => d <= last).OrderByDescending(d => d))
+    return c.Principal.ScheduledDates().Where(d => d <= today).Select(d =>
     {
-      var people = c.Participants.Where(p => p.HabitId != null &&
-          (p.Record.Status == ParticipantStatus.Joined || checks.Any(x => x.HabitId == p.HabitId && x.Date == d)))
-        .Select(p =>
-        {
-          var status = StatusOn(p, d, checks, nowUtc);
-          var name = p.GraceUsedOn == d ? (p.User.UserId == userId ? "grace_used" : "protected") : Name(status);
-          return new HistoryMember(p.User, name);
-        }).ToList();
-      var confirmed = days.GetValueOrDefault(d);
-      dates.Add(new HistoryDate(d, confirmed == null ? "waiting" : Name(confirmed.Result), confirmed?.StreakAfter,
-        me?.GraceUsedOn == d ? true : null, people));
+      var day = days.GetValueOrDefault(d);
+      return new HistoryDate(d, day == null ? "waiting" : Name(day.Result), day?.StreakAfter);
+    }).ToList();
+  }
+
+  public async Task<Result<Challenge?>> Update(string userId, Guid challengeId, ChallengeRecord record)
+  {
+    var found = await repo.Get(challengeId);
+    if (found.IsFailure()) return found.FailureOrDefault();
+    if (found.Get() is not { } c || c.Participants.All(p => p.User.UserId != userId || p.Status != ParticipantStatus.Joined))
+      return (Challenge?)null;
+    if (c.Principal.HostUserId != userId) return new ChallengeException(ChallengeError.NotHost);
+    var next = Clean(record);
+    var host = c.Participants.First(p => p.User.UserId == userId);
+    var invalid = Validate(next, host.Timezone);
+    if (invalid != null) return invalid;
+    var current = c.Principal.Record;
+    var locked = current with { Name = next.Name, Cover = next.Cover, AutoLetIn = next.AutoLetIn };
+    if (c.Principal.Status != ChallengeStatus.Waiting && !SameLocked(locked, next))
+      return new ChallengeException(ChallengeError.Locked);
+    var saved = await repo.UpdateRecord(challengeId, next);
+    if (saved.IsFailure()) return saved.FailureOrDefault();
+    return await repo.Get(challengeId);
+  }
+
+  public async Task<Result<Unit?>> UpdateMe(string userId, Guid challengeId, bool? muted, decimal? ownGoal,
+    bool clearOwnGoal, bool? shareDone)
+  {
+    var found = await repo.Get(challengeId);
+    if (found.IsFailure()) return found.FailureOrDefault();
+    var c = found.Get();
+    var me = c?.Participants.FirstOrDefault(p => p.User.UserId == userId && p.Status == ParticipantStatus.Joined);
+    if (c == null || me == null) return (Unit?)null;
+
+    var record = me.Record;
+    if (muted is { } m) record = record with { Muted = m };
+    if (clearOwnGoal) record = record with { OwnGoal = null };
+    else if (ownGoal is { } goal)
+    {
+      if (c.Principal.Record.GoalAmount is not { } questGoal || goal < questGoal || goal > ChallengeRules.MaxOwnGoal)
+        return new InvalidRequestException("ownGoal", "Your own goal must be at least the quest goal");
+      record = record with { OwnGoal = goal };
     }
 
-    return dates;
+    if (shareDone is { } share)
+    {
+      if (share && !c.Principal.Record.AllowStrava)
+        return new ChallengeException(ChallengeError.StravaNotAllowed) { Reason = "quest" };
+      if (share && !(bool)await entitlement.Allows(userId, StravaFeature))
+        return new ChallengeException(ChallengeError.StravaNotAllowed) { Reason = "plan" };
+      if (me.HabitId is { } habitId)
+      {
+        var applied = await ApplyStrava(userId, c.Principal.Record, habitId, share);
+        if (applied.IsFailure()) return applied.FailureOrDefault();
+      }
+
+      record = record with { ShareDone = share };
+    }
+
+    var updated = await repo.UpdateMember(challengeId, userId, record);
+    if (updated.IsFailure()) return updated.FailureOrDefault();
+    return updated.Get() ? new Unit() : (Unit?)null;
+  }
+
+  public async Task<Result<ChallengeLinkPrincipal?>> Link(string userId, Guid challengeId, DateTime nowUtc)
+  {
+    var found = await repo.Get(challengeId);
+    if (found.IsFailure()) return found.FailureOrDefault();
+    if (found.Get() is not { } c ||
+        c.Participants.All(p => p.User.UserId != userId || p.Status != ParticipantStatus.Joined))
+      return (ChallengeLinkPrincipal?)null;
+    if (c.Principal.Status is ChallengeStatus.Ended or ChallengeStatus.Cancelled)
+      return new ChallengeException(ChallengeError.JoinClosed);
+    var live = await repo.GetLiveLink(challengeId, userId, nowUtc);
+    if (live.IsFailure()) return live.FailureOrDefault();
+    if (live.Get() is { } link) return link;
+    var made = await repo.CreateLink(new ChallengeLinkPrincipal(
+      RandomNumberGenerator.GetString(FriendService.InviteAlphabet, LinkCodeLength), challengeId, userId, nowUtc,
+      nowUtc + ChallengeRules.LinkLifetime));
+    return made.Then(l => (ChallengeLinkPrincipal?)l, Errors.MapNone);
+  }
+
+  public async Task<Result<LinkPreview?>> PreviewLink(string code, DateTime nowUtc)
+  {
+    var resolved = await ResolveLink(code, nowUtc);
+    if (resolved.IsFailure())
+      return resolved.FailureOrDefault() is NotFoundException ? (LinkPreview?)null : resolved.FailureOrDefault();
+    var (link, c) = resolved.Get();
+    var inviter = c.Participants.FirstOrDefault(p => p.User.UserId == link.UserId)?.User;
+    return new LinkPreview(inviter?.Username ?? c.Host.Username, c.Principal.Record, c.Members().Count,
+      link.ExpiresAtUtc);
+  }
+
+  public async Task<Result<JoinPreview>> Preview(string userId, string code, DateTime nowUtc)
+  {
+    var resolved = await ResolveLink(code, nowUtc);
+    if (resolved.IsFailure()) return resolved.FailureOrDefault();
+    var (link, c) = resolved.Get();
+    var inviter = c.Participants.FirstOrDefault(p => p.User.UserId == link.UserId)?.User ?? c.Host;
+    var me = c.Participants.FirstOrDefault(p => p.User.UserId == userId);
+    var strava = await entitlement.Allows(userId, StravaFeature);
+    if (strava.IsFailure()) return strava.FailureOrDefault();
+    return new JoinPreview(c, inviter, me?.Status, c.Members().Count >= ChallengeRules.MaxMembers, strava.Get(),
+      link.ExpiresAtUtc);
+  }
+
+  public async Task<Result<JoinOutcome>> Join(string userId, string code, string timezone, bool? shareDone,
+    DateTime nowUtc)
+  {
+    if (!TimeZoneInfo.TryFindSystemTimeZoneById(timezone ?? "", out _))
+      return new InvalidRequestException("timezone", "Unknown time zone");
+    var resolved = await ResolveLink(code, nowUtc);
+    if (resolved.IsFailure()) return resolved.FailureOrDefault();
+    var (link, c) = resolved.Get();
+    var me = c.Participants.FirstOrDefault(p => p.User.UserId == userId);
+    var ask = !c.Principal.Record.AutoLetIn && c.Principal.HostUserId != userId &&
+              me?.Status != ParticipantStatus.Joined;
+    var joined = await repo.Join(new JoinCommand
+    {
+      ChallengeId = c.Principal.Id,
+      UserId = userId,
+      Timezone = timezone!,
+      InvitedByUserId = link.UserId,
+      ShareDone = c.Principal.Record.AllowStrava ? shareDone : null,
+      Ask = ask,
+      NowUtc = nowUtc,
+    });
+    if (joined.IsFailure()) return joined;
+    await AfterJoin(c.Principal.Id, userId, joined.Get(), false, nowUtc);
+    return joined;
+  }
+
+  public async Task<Result<Unit?>> LetIn(string userId, Guid challengeId, string askerUserId, DateTime nowUtc)
+  {
+    var host = await Hosted(userId, challengeId);
+    if (host.IsFailure()) return host.FailureOrDefault();
+    if (host.Get() is not { } c) return (Unit?)null;
+    var asker = c.Participants.FirstOrDefault(p => p.User.UserId == askerUserId && p.Status == ParticipantStatus.Asked);
+    if (asker == null) return (Unit?)null;
+    var joined = await repo.Join(new JoinCommand
+    {
+      ChallengeId = challengeId,
+      UserId = askerUserId,
+      Timezone = asker.Timezone,
+      InvitedByUserId = asker.InvitedByUserId,
+      ShareDone = asker.Record.ShareDone,
+      RequireAsked = true,
+      NowUtc = nowUtc,
+    });
+    if (joined.IsFailure()) return joined.FailureOrDefault();
+    await AfterJoin(challengeId, askerUserId, joined.Get(), true, nowUtc);
+    return new Unit();
+  }
+
+  public async Task<Result<Unit?>> NotNow(string userId, Guid challengeId, string askerUserId)
+  {
+    var host = await Hosted(userId, challengeId);
+    if (host.IsFailure()) return host.FailureOrDefault();
+    if (host.Get() == null) return (Unit?)null;
+    var declined = await repo.Decline(challengeId, askerUserId);
+    if (declined.IsFailure()) return declined.FailureOrDefault();
+    return declined.Get() ? new Unit() : (Unit?)null;
+  }
+
+  public async Task<Result<Unit?>> Leave(string userId, Guid challengeId, DateTime nowUtc)
+  {
+    var left = await repo.Leave(challengeId, userId, nowUtc);
+    if (left.IsFailure()) return left.FailureOrDefault();
+    return left.Get() ? new Unit() : (Unit?)null;
+  }
+
+  public async Task<Result<Unit?>> Cancel(string userId, Guid challengeId)
+  {
+    var host = await Hosted(userId, challengeId);
+    if (host.IsFailure()) return host.FailureOrDefault();
+    if (host.Get() is not { } c) return (Unit?)null;
+    if (c.Principal.Status != ChallengeStatus.Waiting) return new ChallengeException(ChallengeError.Locked);
+    var cancelled = await repo.Cancel(challengeId);
+    if (cancelled.IsFailure()) return cancelled.FailureOrDefault();
+    return cancelled.Get() ? new Unit() : (Unit?)null;
+  }
+
+  public async Task<Result<Guid?>> GoAgain(string userId, Guid challengeId, DateTime nowUtc)
+  {
+    var found = await repo.Get(challengeId);
+    if (found.IsFailure()) return found.FailureOrDefault();
+    var c = found.Get();
+    var me = c?.Participants.FirstOrDefault(p => p.User.UserId == userId && p.Status == ParticipantStatus.Joined);
+    if (c == null || me == null) return (Guid?)null;
+    if (c.Principal.NextId is { } existing) return existing;
+    if (c.Principal.Status != ChallengeStatus.Ended)
+      return new InvalidRequestException("challengeId", "A quest can go again once it ends");
+    var tomorrow = CheckWindow.LocalDate(nowUtc, CheckWindow.Resolve(me.Timezone)).AddDays(1);
+    var next = await repo.GoAgain(challengeId, tomorrow, nowUtc);
+    if (next.IsFailure()) return next.FailureOrDefault();
+    return next.Get();
   }
 
   public async Task<Result<NudgeDelivery>> Nudge(string userId, Guid challengeId, string targetUserId, DateTime nowUtc)
   {
-    var found = await Get(userId, challengeId);
+    var found = await repo.Get(challengeId);
     if (found.IsFailure()) return found.FailureOrDefault();
-    if (found.Get() is not { } c)
-      return new NotFoundException("Challenge not found", typeof(ChallengePrincipal), challengeId.ToString());
-    var sender = c.Participants.FirstOrDefault(p => p.User.UserId == userId);
+    var c = found.Get();
+    var sender = c?.Participants.FirstOrDefault(p => p.User.UserId == userId && p.Taking);
+    if (c == null || c.Participants.All(p => p.User.UserId != userId))
+      return new NotFoundException("Quest not found", typeof(ChallengePrincipal), challengeId.ToString());
     var target = c.Participants.FirstOrDefault(p => p.User.UserId == targetUserId);
     string? reason = null;
     if (targetUserId == userId) reason = "self";
-    else if (sender?.Record.Status != ParticipantStatus.Joined || target?.Record.Status != ParticipantStatus.Joined)
-      reason = "not_participant";
+    else if (sender == null || target is not { Taking: true }) reason = "not_participant";
     else if (target.Record.Muted) reason = "muted";
     if (reason != null) return new ChallengeException(ChallengeError.NudgeNotAllowed) { Reason = reason };
 
     // The target's own today: Monday in Los Angeles can still be nudged while Singapore is on Tuesday.
     var date = CheckWindow.LocalDate(nowUtc, CheckWindow.Resolve(target!.Timezone));
-    var status = c.Principal.Status == ChallengeStatus.Active && c.Principal.Record.IsScheduledOn(date)
-      ? StatusOn(target, date, await this.Checks(c, date, date), nowUtc)
+    var checks = await Checks(c, date, date);
+    var status = c.Principal.Status == ChallengeStatus.Active && IsOn(c, target, date)
+      ? StatusOn(target, date, checks, nowUtc)
       : MemberDayStatus.NotScheduled;
     reason = status switch
     {
@@ -431,212 +371,611 @@ public class ChallengeService(
     };
     if (reason != null) return new ChallengeException(ChallengeError.NudgeNotAllowed) { Reason = reason };
 
-    var delivery = NudgeDelivery.Inbox;
-    var created = await repo.CreateNudge(new ChallengeNudgePrincipal(challengeId, targetUserId, date, userId, delivery,
-      nowUtc));
+    var created = await repo.CreateNudge(new ChallengeNudgePrincipal(challengeId, targetUserId, date, userId,
+      NudgeDelivery.Inbox, nowUtc));
     if (created.IsFailure()) return created.FailureOrDefault();
     if (!created.Get()) return new ChallengeException(ChallengeError.AlreadyNudged);
 
-    var task = c.Principal.Record.Task;
-    await CircleService.Notify(logger, inbox, targetUserId, DayItem(c, date,
-      $"{sender!.User.Username} nudged you", ChallengeTexts.Body(task, ChallengeTexts.NudgeQuestion(task)), userId), upsert: true);
-    return delivery;
+    await Notify(targetUserId, DayItem(c, date, ChallengeTexts.Nudged(sender!.User.Username),
+      c.Principal.Record.Name, userId), upsert: true);
+    return await Deliver(new QuestPushRecord
+    {
+      UserId = targetUserId, Kind = QuestPushKinds.Nudge, ChallengeId = challengeId, Date = date,
+      ActorUserId = userId, Timezone = target.Timezone, NotBeforeUtc = nowUtc,
+      DedupeKey = $"{QuestPushKinds.Nudge}:{challengeId}:{date:yyyy-MM-dd}:{targetUserId}",
+    }, nowUtc);
   }
 
   public async Task OnCheckChanged(string userId, Guid habitId, DateOnly localDate, CheckStatus status,
     DateTime nowUtc)
   {
-    // Only finishes (and undoing one) change what teammates see.
+    // Only finishes (and undoing one) change what friends see.
     if (status is not (CheckStatus.Done or CheckStatus.Pending)) return;
     var c = (Challenge?)await repo.GetByHabit(habitId);
     if (c == null || c.Principal.Status != ChallengeStatus.Active) return;
-    var taking = Taking(c);
-    var checks = await this.Checks(c, localDate, localDate);
-    var done = taking.Where(p => checks.Any(x => x.HabitId == p.HabitId && x.Status == CheckStatus.Done)).ToList();
+    var taking = c.Members().Where(p => IsOn(c, p, localDate)).ToList();
+    var checks = await Checks(c, localDate, localDate);
+    var done = taking.Where(p => StatusOn(p, localDate, checks, nowUtc) == MemberDayStatus.Done).ToList();
     var bump = status == CheckStatus.Done;
+    var name = c.Principal.Record.Name;
     foreach (var r in taking.Where(p => p.User.UserId != userId))
     {
       var finishers = done.Where(p => p.User.UserId != r.User.UserId).Select(p => p.User.Username).ToList();
       if (finishers.Count == 0) continue;
-      var rDone = done.Any(p => p.User.UserId == r.User.UserId);
       var title = done.Count == taking.Count ? ChallengeTexts.EveryoneFinished : ChallengeTexts.Finished(finishers);
-      var rest = rDone ? ChallengeTexts.YouAreDone
-        : StatusOn(r, localDate, checks, nowUtc) == MemberDayStatus.Protected
-          ? ChallengeTexts.Progress(done.Count, taking.Count)
-          : ChallengeTexts.StillOpen;
-      await CircleService.Notify(logger, inbox, r.User.UserId,
-        DayItem(c, localDate, title, ChallengeTexts.Body(c.Principal.Record.Task, rest), userId), upsert: true, bump);
+      await Notify(r.User.UserId,
+        DayItem(c, localDate, title, $"{name} · {ChallengeTexts.Count(done.Count, taking.Count)}", userId),
+        upsert: true, bump);
+      if (!bump || r.Record.Muted || StatusOn(r, localDate, checks, nowUtc) != MemberDayStatus.Open) continue;
+      var last = done.Count == taking.Count - 1;
+      var kind = last ? QuestPushKinds.LastOne : QuestPushKinds.Finished;
+      await Enqueue(new QuestPushRecord
+      {
+        UserId = r.User.UserId, Kind = kind, ChallengeId = c.Principal.Id, Date = localDate, Timezone = r.Timezone,
+        NotBeforeUtc = nowUtc + FinishedWait,
+        DedupeKey = $"{kind}:{c.Principal.Id}:{localDate:yyyy-MM-dd}:{r.User.UserId}",
+      });
     }
   }
 
   public async Task<Result<int>> Tick(DateTime nowUtc)
   {
     var changed = 0;
-    var due = (List<Challenge>)await repo.ListDue(nowUtc);
-    foreach (var c in due)
+    var live = (List<Challenge>)await repo.ListLive();
+    foreach (var c in live)
     {
       try
       {
-        if (c.Principal.Status == ChallengeStatus.Upcoming) changed += await CloseJoining(c, nowUtc);
-        else changed += await ConfirmDates(c, nowUtc);
+        if (c.Principal.Status == ChallengeStatus.Waiting) await QueueSendAgain(c, nowUtc);
+        else
+        {
+          changed += await ConfirmDates(c, nowUtc);
+          await QueueDaily(c, nowUtc);
+        }
       }
       catch (Exception e)
       {
-        // One challenge's failure must not stop the rest; it is retried on the next tick.
-        logger.LogError(e, "Challenge tick failed for ChallengeId={ChallengeId}", c.Principal.Id);
+        // One quest's failure must not stop the rest; it is retried on the next tick.
+        logger.LogError(e, "Quest tick failed for ChallengeId={ChallengeId}", c.Principal.Id);
       }
     }
 
-    changed += await ReleaseSlots(nowUtc);
+    changed += await SendDuePushes(nowUtc);
     return changed;
   }
 
-  private async Task<int> CloseJoining(Challenge c, DateTime nowUtc)
+  // ---- views ----
+
+  private async Task<QuestView> ToView(string userId, Challenge c, DateTime nowUtc)
   {
-    var joined = Taking(c);
-    if (joined.Count < ChallengeRules.MinParticipants)
-      return await CancelAndTell(c, nowUtc, "We needed 2 people") ? 1 : 0;
-    if (!(bool)await repo.Activate(c.Principal.Id)) return 0;
-    foreach (var p in joined)
-      await CircleService.Notify(logger, inbox, p.User.UserId, new InboxNotificationRecord
+    var me = c.Participants.FirstOrDefault(p => p.User.UserId == userId);
+    var myTz = me?.Timezone ?? "UTC";
+    var today = CheckWindow.LocalDate(nowUtc, CheckWindow.Resolve(myTz));
+    var members = c.Members();
+    var habitful = members.Where(p => p.HabitId != null).ToList();
+    var checks = habitful.Count == 0 ? [] : await Checks(c, today.AddDays(-RestLookback), today.AddDays(1));
+    var nudges = (List<ChallengeNudgePrincipal>)await repo.ListNudges(c.Principal.Id, today.AddDays(-1), today.AddDays(1));
+
+    QuestToday? day = null;
+    if (c.Principal.Status is ChallengeStatus.Active && c.Principal.IsScheduledOn(today))
+    {
+      var iTakePart = me is { Taking: true };
+      var rows = habitful.Select(p =>
       {
-        Kind = InboxKinds.ChallengeStarted,
-        Title = $"{c.Principal.Record.Task} starts {ChallengeTexts.ShortDate(c.Principal.Record.StartDate)}",
-        Body = $"{c.CircleName} · Finish before midnight in your time zone.",
-        Data = JsonSerializer.Serialize(new { challengeId = c.Principal.Id }),
-        DedupeKey = $"{InboxKinds.ChallengeStarted}:{c.Principal.Id}",
-      });
-    return 1;
+        var status = IsOn(c, p, today) ? StatusOn(p, today, checks, nowUtc) : MemberDayStatus.NotScheduled;
+        var shown = status == MemberDayStatus.Done ? "done" : Resting(c, p, today, checks, nowUtc) ? "resting" : "not_yet";
+        var theirToday = CheckWindow.LocalDate(nowUtc, CheckWindow.Resolve(p.Timezone));
+        var nudged = nudges.Any(n => n.TargetUserId == p.User.UserId && n.Date == theirToday);
+        var can = iTakePart && p.User.UserId != userId && status == MemberDayStatus.Open && theirToday == today &&
+                  !nudged && !p.Record.Muted;
+        return new MemberToday(p.User, shown, nudged, can);
+      }).ToList();
+      day = new QuestToday(today, rows.Count(r => r.Status == "done"), rows.Count, rows);
+    }
+
+    var myStatus = me is { HabitId: not null } && IsOn(c, me, today)
+      ? StatusOn(me, today, checks, nowUtc)
+      : MemberDayStatus.NotScheduled;
+    var strava = await entitlement.Allows(userId, StravaFeature);
+    var mine = new MyQuest(me?.Status, me?.HabitId, myTz, me?.Record ?? new ChallengeParticipantRecord(), today,
+      me?.StartsOn, Name(myStatus), me?.StartsOn == today,
+      me is { HabitId: not null } && Resting(c, me, today, checks, nowUtc),
+      strava.IsSuccess() && strava.Get(), c.Principal.HostUserId == userId);
+
+    var week = TeamStreak.WeekOf(today);
+    var total = TeamStreak.GracePool(Spans(c), week);
+    var used = c.Principal.Status == ChallengeStatus.Waiting
+      ? 0
+      : ((List<ChallengeDayPrincipal>)await repo.ListDays(c.Principal.Id))
+      .Where(d => TeamStreak.WeekOf(d.Date) == week).Sum(d => d.GraceUsed);
+    int? dayNumber = c.Principal.StartDate is { } s
+      ? Math.Clamp(today.DayNumber - s.DayNumber + 1, 1, c.Principal.Record.LengthDays)
+      : null;
+    var requests = c.Principal.HostUserId == userId
+      ? c.Participants.Where(p => p.Status == ParticipantStatus.Asked).OrderBy(p => p.JoinedAtUtc).Select(p => p.User).ToList()
+      : [];
+    return new QuestView(c, mine, dayNumber, day, new GraceWeek(Math.Max(0, total - used), total), requests);
   }
 
-  private async Task<bool> CancelAndTell(Challenge c, DateTime nowUtc, string title, string? skipUserId = null)
-  {
-    if (!(bool)await repo.Cancel(c.Principal.Id, nowUtc)) return false;
-    foreach (var p in c.Participants.Where(p =>
-               p.Record.Status is ParticipantStatus.Joined or ParticipantStatus.Invited && p.User.UserId != skipUserId))
-      await CircleService.Notify(logger, inbox, p.User.UserId, new InboxNotificationRecord
-      {
-        Kind = InboxKinds.ChallengeCancelled,
-        Title = title,
-        Body = ChallengeTexts.Body(c.Principal.Record.Task, "Nothing started. No charges."),
-        Data = JsonSerializer.Serialize(new { challengeId = c.Principal.Id }),
-        DedupeKey = $"{InboxKinds.ChallengeCancelled}:{c.Principal.Id}",
-      });
-    return true;
-  }
+  // ---- confirming ----
 
-  // Confirms dates in order once every result is final, spending grace days (A1).
+  // Confirms dates in order once every result is final, spending the group's grace days.
   private async Task<int> ConfirmDates(Challenge c, DateTime nowUtc)
   {
     var p = c.Principal;
-    var last = p.EndedOn ?? p.Record.EndDate;
-    var from = p.Streak.ConfirmedThrough?.AddDays(1) ?? p.Record.StartDate;
-    if (from > last) return 0;
+    if (p.StartDate is not { } start || p.EndDate is not { } end) return 0;
+    var from = p.Streak.ConfirmedThrough?.AddDays(1) ?? start;
     var latest = DateOnly.FromDateTime(nowUtc).AddDays(1);
-    var to = latest < last ? latest : last;
+    var to = latest < end ? latest : end;
     if (from > to) return 0;
-    var checks = await this.Checks(c, from, to);
+    var checks = await Checks(c, from.AddDays(-RestLookback), to);
 
-    var members = c.Participants.Where(x => x.HabitId != null &&
-      x.Record.Status is ParticipantStatus.Joined or ParticipantStatus.Left or ParticipantStatus.Removed).ToList();
+    var members = c.Participants.Where(x => x.StartsOn != null && x.HabitId != null &&
+                                            x.Status is ParticipantStatus.Joined or ParticipantStatus.Left).ToList();
     var dates = new List<(DateOnly, List<MemberOutcome>)>();
     for (var d = from; d <= to; d = d.AddDays(1))
     {
-      if (!p.Record.IsScheduledOn(d)) continue;
-      var outcomes = new List<MemberOutcome>();
-      foreach (var m in members)
-      {
-        var departed = m.Record.Status != ParticipantStatus.Joined;
-        var check = checks.FirstOrDefault(x => x.HabitId == m.HabitId && x.Date == d);
-        if (departed && check == null) continue; // left before this date
-        outcomes.Add(Outcome(m, d, check, departed, nowUtc));
-      }
-
+      if (!p.IsScheduledOn(d)) continue;
+      var outcomes = members.Where(m => IsOn(c, m, d))
+        .Select(m => Outcome(c, m, d, checks, nowUtc)).ToList();
       dates.Add((d, outcomes));
     }
 
-    var grace = members.Where(m => m.HasGrace).Select(m => m.User.UserId).ToHashSet();
-    var verdicts = TeamStreak.ConfirmInOrder(p.Streak, dates, grace);
+    var stored = (List<ChallengeDayPrincipal>)await repo.ListDays(p.Id);
+    var graceLeft = dates.Select(d => TeamStreak.WeekOf(d.Item1)).Distinct().ToDictionary(w => w,
+      w => TeamStreak.GracePool(Spans(c), w) - stored.Where(s => TeamStreak.WeekOf(s.Date) == w).Sum(s => s.GraceUsed));
+    var verdicts = TeamStreak.ConfirmInOrder(p.Streak, dates, graceLeft);
     if (verdicts.Count == 0) return 0;
 
     var through = verdicts[^1].Date;
-    var lastScheduled = p.Record.ScheduledDates().Where(d => d <= last).DefaultIfEmpty(last).Max();
+    var lastScheduled = p.ScheduledDates().DefaultIfEmpty(end).Max();
     var status = through >= lastScheduled ? ChallengeStatus.Ended : p.Status;
     var saved = await repo.Confirm(new ConfirmDays(p.Id,
       new ChallengeStreak(verdicts[^1].StreakAfter, verdicts[^1].BestAfter, through), verdicts, status), nowUtc);
     if (!(bool)saved) return 0;
 
-    var taking = Taking(c);
+    var taking = c.Members().Where(m => m.HabitId != null).ToList();
     foreach (var v in verdicts)
     {
-      var (title, rest) = v.Result switch
+      if (v.Result == DayResult.Held) continue;
+      var grew = v.Result is DayResult.EveryoneFinished or DayResult.Covered;
+      var title = grew ? ChallengeTexts.InARow(v.StreakAfter) : ChallengeTexts.StartsAgain;
+      foreach (var m in taking.Where(m => IsOn(c, m, v.Date)))
       {
-        DayResult.EveryoneFinished => ("Streak +1", ChallengeTexts.StreakConfirmed(
-          dates.First(x => x.Item1 == v.Date).Item2.Count(o => o.Status == MemberDayStatus.Done), v.Date)),
-        DayResult.Held => ("Streak held", ChallengeTexts.StreakHeld(v.StreakAfter)),
-        _ => ("Streak reset", ChallengeTexts.StreakReset(
-          p.Record.ScheduledDates().FirstOrDefault(d => d > v.Date) is var n && n != default ? n : null, v.BestAfter)),
-      };
-      foreach (var m in taking)
-        await CircleService.Notify(logger, inbox, m.User.UserId,
-          DayItem(c, v.Date, title, ChallengeTexts.Body(p.Record.Task, rest), null), upsert: true);
-      foreach (var u in v.GraceUsedBy)
-        await CircleService.Notify(logger, inbox, u, new InboxNotificationRecord
-        {
-          Kind = InboxKinds.ChallengeGraceUsed,
-          Title = "You’ve used your grace day",
-          Body = ChallengeTexts.Body(p.Record.Task, "You’ve used your grace day for this challenge."),
-          Data = JsonSerializer.Serialize(new { challengeId = p.Id, date = v.Date.ToString("yyyy-MM-dd") }),
-          DedupeKey = $"{InboxKinds.ChallengeGraceUsed}:{p.Id}",
-        });
+        await Notify(m.User.UserId, DayItem(c, v.Date, title, p.Record.Name, null), upsert: true);
+        if (grew)
+          await Enqueue(new QuestPushRecord
+          {
+            UserId = m.User.UserId, Kind = QuestPushKinds.PlusOne, ChallengeId = p.Id, Date = v.Date,
+            Timezone = m.Timezone, NotBeforeUtc = nowUtc,
+            DedupeKey = $"{QuestPushKinds.PlusOne}:{p.Id}:{v.Date:yyyy-MM-dd}:{m.User.UserId}",
+          });
+      }
     }
 
     if (status == ChallengeStatus.Ended)
-    {
-      var all = (List<ChallengeDayPrincipal>)await repo.ListDays(p.Id);
-      var together = all.Count(d => d.Result == DayResult.EveryoneFinished);
-      foreach (var m in members)
-        await CircleService.Notify(logger, inbox, m.User.UserId, new InboxNotificationRecord
+      foreach (var m in taking)
+      {
+        await Notify(m.User.UserId, new InboxNotificationRecord
         {
           Kind = InboxKinds.ChallengeResults,
-          Title = "Your results are ready",
-          Body = ChallengeTexts.Body(p.Record.Task, $"{together} of {all.Count} days"),
-          Data = JsonSerializer.Serialize(new { challengeId = p.Id }),
+          Title = ChallengeTexts.DidItTogether,
+          Body = $"{p.Record.Name} · {ChallengeTexts.InARow(verdicts[^1].StreakAfter)}",
+          Data = JsonSerializer.Serialize(new { challengeId = p.Id }, Json),
           DedupeKey = $"{InboxKinds.ChallengeResults}:{p.Id}",
         });
-    }
+        await Enqueue(new QuestPushRecord
+        {
+          UserId = m.User.UserId, Kind = QuestPushKinds.Ended, ChallengeId = p.Id, Timezone = m.Timezone,
+          NotBeforeUtc = nowUtc, DedupeKey = $"{QuestPushKinds.Ended}:{p.Id}:{m.User.UserId}",
+        });
+      }
 
     return verdicts.Count;
   }
 
-  // A slot frees once the member's last check is final, including any wait for late proof.
-  private async Task<int> ReleaseSlots(DateTime nowUtc)
-  {
-    var held = (List<HeldSlot>)await repo.ListHeldSlots(null);
-    var free = held.Where(h =>
-        h.ChallengeStatus == ChallengeStatus.Cancelled || h.HabitId == null ||
-        h.Status is ParticipantStatus.Withdrawn or ParticipantStatus.Declined ||
-        (!h.HasPendingCheck && h.EndsOn is { } end &&
-         nowUtc >= CheckWindow.For(end, CheckWindow.Resolve(h.Timezone)).DeadlineUtc + settlePolicy.WaitFor(h.ProofKey)))
-      .Select(h => (h.ChallengeId, h.UserId)).ToList();
-    return free.Count == 0 ? 0 : (int)await repo.ReleaseSlots(free, nowUtc);
-  }
-
-  private MemberOutcome Outcome(ChallengeParticipantPrincipal m, DateOnly d, ChallengeCheck? check, bool departed,
+  private MemberOutcome Outcome(Challenge c, ChallengeParticipantPrincipal m, DateOnly d, List<ChallengeCheck> checks,
     DateTime nowUtc)
   {
-    var tz = CheckWindow.Resolve(m.Timezone);
+    var check = checks.FirstOrDefault(x => x.HabitId == m.HabitId && x.Date == d);
+    var practice = d == m.StartsOn;
+    var resting = Resting(c, m, d, checks, nowUtc);
     if (check == null)
     {
-      // No check was ever opened (e.g. the scheduler never ran for it): the day counts as missed
-      // once it has settled.
-      var (_, deadline) = CheckWindow.For(d, tz);
+      // No check was ever opened (e.g. the scheduler never ran for it): missed once it has settled.
+      var (_, deadline) = CheckWindow.For(d, CheckWindow.Resolve(m.Timezone));
       var settled = nowUtc >= deadline + settlePolicy.WaitFor(null) + TimeSpan.FromHours(1);
-      return new MemberOutcome(m.User.UserId, settled ? MemberDayStatus.Missed : MemberDayStatus.Open, settled, departed);
+      return new MemberOutcome(m.User.UserId, settled ? MemberDayStatus.Missed : MemberDayStatus.Open, settled,
+        practice, resting);
     }
 
     var final = check.Status != CheckStatus.Pending && nowUtc >= check.DeadlineUtc + settlePolicy.WaitFor(check.ProofKey);
-    return new MemberOutcome(m.User.UserId, ToMemberStatus(check.Status), final, departed);
+    return new MemberOutcome(m.User.UserId, ToMemberStatus(check.Status), final, practice, resting);
+  }
+
+  // ---- timed pushes ----
+
+  private async Task QueueSendAgain(Challenge c, DateTime nowUtc)
+  {
+    if (nowUtc - c.Principal.CreatedAtUtc < SendAgainAfter) return;
+    var host = c.Participants.FirstOrDefault(p => p.User.UserId == c.Principal.HostUserId);
+    if (host == null || host.Record.Muted) return;
+    await Enqueue(new QuestPushRecord
+    {
+      UserId = host.User.UserId, Kind = QuestPushKinds.SendAgain, ChallengeId = c.Principal.Id,
+      Timezone = host.Timezone, NotBeforeUtc = nowUtc, DedupeKey = $"{QuestPushKinds.SendAgain}:{c.Principal.Id}",
+    });
+  }
+
+  // "Ends soon" 3 days before the end, and "Still open" at 8:30 pm (one push for all quests).
+  private async Task QueueDaily(Challenge c, DateTime nowUtc)
+  {
+    var members = c.Members().Where(m => m.HabitId != null && !m.Record.Muted).ToList();
+    if (members.Count == 0) return;
+    List<ChallengeCheck>? checks = null;
+    foreach (var m in members)
+    {
+      var tz = CheckWindow.Resolve(m.Timezone);
+      var local = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, tz);
+      var today = DateOnly.FromDateTime(local);
+      if (c.Principal.EndDate is { } end && today == end.AddDays(-3))
+        await Enqueue(new QuestPushRecord
+        {
+          UserId = m.User.UserId, Kind = QuestPushKinds.EndsSoon, ChallengeId = c.Principal.Id, Timezone = m.Timezone,
+          NotBeforeUtc = nowUtc, DedupeKey = $"{QuestPushKinds.EndsSoon}:{c.Principal.Id}:{m.User.UserId}",
+        });
+      if (local.TimeOfDay < BuzzRules.StillOpenAt || !IsOn(c, m, today)) continue;
+      checks ??= await Checks(c, today.AddDays(-1), today.AddDays(1));
+      if (StatusOn(m, today, checks, nowUtc) != MemberDayStatus.Open) continue;
+      await Enqueue(new QuestPushRecord
+      {
+        UserId = m.User.UserId, Kind = QuestPushKinds.StillOpen, Date = today, Timezone = m.Timezone,
+        NotBeforeUtc = nowUtc, DedupeKey = $"{QuestPushKinds.StillOpen}:{m.User.UserId}:{today:yyyy-MM-dd}",
+      });
+    }
+  }
+
+  private async Task<int> SendDuePushes(DateTime nowUtc)
+  {
+    var due = (List<QuestPushPrincipal>)await repo.ListDuePushes(nowUtc, 200);
+    var sent = 0;
+    foreach (var push in due)
+    {
+      try
+      {
+        if (await SendOne(push, nowUtc) == NudgeDelivery.Push) sent++;
+      }
+      catch (Exception e)
+      {
+        logger.LogError(e, "Quest push {PushId} failed", push.Id);
+      }
+    }
+
+    return sent;
+  }
+
+  private async Task<NudgeDelivery> Deliver(QuestPushRecord record, DateTime nowUtc)
+  {
+    var queued = await repo.EnqueuePush(record);
+    if (queued.IsFailure() || queued.Get() is not { } push) return NudgeDelivery.Inbox;
+    return await SendOne(push, nowUtc);
+  }
+
+  private async Task Enqueue(QuestPushRecord record)
+  {
+    var queued = await repo.EnqueuePush(record);
+    if (queued.IsFailure()) logger.LogError(queued.FailureOrDefault(), "Queueing a {Kind} push failed", record.Kind);
+  }
+
+  // Push: buzzed now. Held: waits for 8 am or the 2 hour gap. Inbox: arrived silently or dropped.
+  private async Task<NudgeDelivery> SendOne(QuestPushPrincipal push, DateTime nowUtc)
+  {
+    var r = push.Record;
+    var composed = await Compose(r, nowUtc);
+    if (composed is not { } m)
+    {
+      await repo.MarkPush(push.Id, QuestPushStatus.Dropped, false, nowUtc);
+      return NudgeDelivery.Inbox;
+    }
+
+    var tz = CheckWindow.Resolve(r.Timezone);
+    var buzzes = (List<DateTime>)await repo.ListBuzzes(r.UserId, nowUtc.AddHours(-26));
+    var decision = BuzzRules.Decide(nowUtc, tz, m.Buzz, buzzes);
+    if (!decision.Send)
+    {
+      await repo.DelayPush(push.Id, decision.WaitUntilUtc!.Value);
+      return NudgeDelivery.Held;
+    }
+
+    var data = new Dictionary<string, string> { ["kind"] = $"quest_{r.Kind}" };
+    if (r.ChallengeId is { } id) data["challengeId"] = id.ToString();
+    if (r.Date is { } date) data["date"] = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    var (title, body) = ChallengeTexts.Push(m.Title, m.Body);
+    var phones = await devices.Push(r.UserId, new PushMessage(title, body, data, PushTtl)
+    {
+      Silent = !decision.Buzz,
+      ThreadId = r.ChallengeId?.ToString() ?? "quests",
+      CollapseKey = $"{r.Kind}:{r.ChallengeId?.ToString() ?? r.Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}",
+      Category = r.Kind == QuestPushKinds.StillOpen ? "QUEST_OPEN" : null,
+    });
+    var buzzed = decision.Buzz && phones > 0;
+    await repo.MarkPush(push.Id, QuestPushStatus.Sent, buzzed, nowUtc);
+    return buzzed ? NudgeDelivery.Push : NudgeDelivery.Inbox;
+  }
+
+  private record Composed(string Title, string Body, bool Buzz);
+
+  // The push's words from the quest as it is now; null when it no longer applies.
+  private async Task<Composed?> Compose(QuestPushRecord r, DateTime nowUtc)
+  {
+    if (r.Kind == QuestPushKinds.StillOpen) return await ComposeStillOpen(r.UserId, nowUtc);
+    if (r.ChallengeId is not { } id || (Challenge?)await repo.Get(id) is not { } c) return null;
+    var name = c.Principal.Record.Name;
+    var me = c.Participants.FirstOrDefault(p => p.User.UserId == r.UserId);
+    var actor = c.Participants.FirstOrDefault(p => p.User.UserId == r.ActorUserId)?.User;
+    if (me == null || (me.Record.Muted && r.Kind != QuestPushKinds.LetIn)) return null;
+    switch (r.Kind)
+    {
+      case QuestPushKinds.Finished or QuestPushKinds.LastOne or QuestPushKinds.Nudge:
+      {
+        if (c.Principal.Status != ChallengeStatus.Active || r.Date is not { } d || !me.Taking) return null;
+        var taking = c.Members().Where(p => IsOn(c, p, d)).ToList();
+        var checks = await Checks(c, d, d);
+        if (StatusOn(me, d, checks, nowUtc) != MemberDayStatus.Open) return null;
+        if (r.Kind == QuestPushKinds.Nudge)
+          return actor == null ? null : new Composed(ChallengeTexts.Nudged(actor.Username),
+            ChallengeTexts.NudgeQuestion(c.Principal.Record.Habit), true);
+        var done = taking.Where(p => StatusOn(p, d, checks, nowUtc) == MemberDayStatus.Done).ToList();
+        if (done.Count == 0) return null;
+        if (done.Count == taking.Count - 1) return new Composed(name, ChallengeTexts.EveryoneElseDone, true);
+        return r.Kind == QuestPushKinds.LastOne
+          ? null
+          : new Composed(ChallengeTexts.Count(done.Count, taking.Count),
+            ChallengeTexts.Names(done.Select(p => p.User.Username).ToList()), true);
+      }
+      case QuestPushKinds.PlusOne:
+      {
+        if (!me.Taking || r.Date is not { } d) return null;
+        var day = ((List<ChallengeDayPrincipal>)await repo.ListDays(id)).FirstOrDefault(x => x.Date == d);
+        if (day == null) return null;
+        return new Composed(ChallengeTexts.InARowNow(day.StreakAfter), name,
+          ChallengeRules.Milestones.Contains(day.StreakAfter));
+      }
+      case QuestPushKinds.EndsSoon:
+        return c.Principal.Status == ChallengeStatus.Active && me.Taking
+          ? new Composed(ChallengeTexts.ThreeDaysLeft, name, true)
+          : null;
+      case QuestPushKinds.WantsIn:
+        return c.Principal.HostUserId == r.UserId && actor != null &&
+               c.Participants.Any(p => p.User.UserId == r.ActorUserId && p.Status == ParticipantStatus.Asked)
+          ? new Composed(ChallengeTexts.WantsIn(actor.Username), name, true)
+          : null;
+      case QuestPushKinds.Joined:
+        return actor == null ? null : new Composed(ChallengeTexts.Joined(actor.Username),
+          r.Date != null ? ChallengeTexts.StartsToday(name) : name, r.Date != null);
+      case QuestPushKinds.LetIn:
+        return me.Status == ParticipantStatus.Joined ? new Composed(ChallengeTexts.YoureIn, name, true) : null;
+      case QuestPushKinds.SendAgain:
+        return c.Principal.Status == ChallengeStatus.Waiting
+          ? new Composed(ChallengeTexts.SendAgain, ChallengeTexts.IsWaiting(name), true)
+          : null;
+      case QuestPushKinds.Ended:
+        return new Composed(ChallengeTexts.DidItTogether, name, true);
+      default:
+        return null;
+    }
+  }
+
+  private async Task<Composed?> ComposeStillOpen(string userId, DateTime nowUtc)
+  {
+    var found = await repo.Search(new ChallengeSearch { UserId = userId });
+    if (found.IsFailure()) return null;
+    var open = new List<string>();
+    foreach (var c in found.Get().Where(c => c.Principal.Status == ChallengeStatus.Active))
+    {
+      var me = c.Participants.FirstOrDefault(p => p.User.UserId == userId && p.Taking && !p.Record.Muted);
+      if (me == null) continue;
+      var today = CheckWindow.LocalDate(nowUtc, CheckWindow.Resolve(me.Timezone));
+      if (!IsOn(c, me, today)) continue;
+      if (StatusOn(me, today, await Checks(c, today, today), nowUtc) == MemberDayStatus.Open)
+        open.Add(c.Principal.Record.Name);
+    }
+
+    return open.Count switch
+    {
+      0 => null,
+      1 => new Composed(ChallengeTexts.NeedsYou(open[0]), ChallengeTexts.StillOpen, true),
+      _ => new Composed(ChallengeTexts.QuestsOpen(open.Count), ChallengeTexts.NeedsYou(open[0]), true),
+    };
+  }
+
+  // ---- helpers ----
+
+  // letIn: the host let them in after they asked.
+  private async Task AfterJoin(Guid challengeId, string userId, JoinOutcome outcome, bool letIn, DateTime nowUtc)
+  {
+    if ((Challenge?)await repo.Get(challengeId) is not { } c) return;
+    var joiner = c.Participants.First(p => p.User.UserId == userId);
+    var name = c.Principal.Record.Name;
+    var data = JsonSerializer.Serialize(new { challengeId }, Json);
+    if (outcome.Status == ParticipantStatus.Asked)
+    {
+      var host = c.Participants.First(p => p.User.UserId == c.Principal.HostUserId);
+      await Notify(host.User.UserId, new InboxNotificationRecord
+      {
+        Kind = InboxKinds.ChallengeRequest, Title = ChallengeTexts.WantsIn(joiner.User.Username), Body = name,
+        ActorUserId = userId, Data = data, DedupeKey = $"{InboxKinds.ChallengeRequest}:{challengeId}:{userId}",
+      });
+      await Enqueue(new QuestPushRecord
+      {
+        UserId = host.User.UserId, Kind = QuestPushKinds.WantsIn, ChallengeId = challengeId, ActorUserId = userId,
+        Timezone = host.Timezone, NotBeforeUtc = nowUtc,
+        DedupeKey = $"{QuestPushKinds.WantsIn}:{challengeId}:{userId}:{nowUtc:yyyyMMdd}",
+      });
+      return;
+    }
+
+    if (outcome.Status != ParticipantStatus.Joined) return;
+    // Strava consent asked on joining (and the host's, given at creation, once the quest starts).
+    var consenting = outcome.Started ? c.Members() : [joiner];
+    foreach (var m in consenting.Where(m => m is { HabitId: not null, Record.ShareDone: true }))
+    {
+      var applied = await ApplyStrava(m.User.UserId, c.Principal.Record, m.HabitId!.Value, true);
+      if (applied.IsFailure())
+      {
+        logger.LogWarning(applied.FailureOrDefault(), "Strava tick for a quest habit of UserId={UserId} failed",
+          m.User.UserId);
+        await repo.UpdateMember(challengeId, m.User.UserId, m.Record with { ShareDone = false });
+      }
+    }
+
+    if (c.Principal.HostUserId != userId)
+      await Notify(userId, new InboxNotificationRecord
+      {
+        Kind = InboxKinds.ChallengeJoined, Title = ChallengeTexts.YoureIn, Body = name, Data = data,
+        DedupeKey = $"{InboxKinds.ChallengeJoined}:{challengeId}:{userId}",
+      });
+    if (letIn)
+      await Enqueue(new QuestPushRecord
+      {
+        UserId = userId, Kind = QuestPushKinds.LetIn, ChallengeId = challengeId, Timezone = joiner.Timezone,
+        NotBeforeUtc = nowUtc, DedupeKey = $"{QuestPushKinds.LetIn}:{challengeId}:{userId}",
+      });
+    foreach (var m in c.Members().Where(m => m.User.UserId != userId))
+    {
+      await Notify(m.User.UserId, new InboxNotificationRecord
+      {
+        Kind = InboxKinds.ChallengeJoined, Title = ChallengeTexts.Joined(joiner.User.Username), Body = name,
+        ActorUserId = userId, Data = data, DedupeKey = $"{InboxKinds.ChallengeJoined}:{challengeId}:{userId}",
+      });
+      // The first friend starts the quest: that one buzzes the host. Later joins arrive silently.
+      var starts = outcome.Started && m.User.UserId == c.Principal.HostUserId;
+      await Enqueue(new QuestPushRecord
+      {
+        UserId = m.User.UserId, Kind = QuestPushKinds.Joined, ChallengeId = challengeId, ActorUserId = userId,
+        Date = starts ? c.Principal.StartDate : null, Timezone = m.Timezone, NotBeforeUtc = nowUtc,
+        DedupeKey = $"{QuestPushKinds.Joined}:{challengeId}:{userId}:{m.User.UserId}",
+      });
+    }
+  }
+
+  // Turns the quest's Strava tick on (Strava proves the habit when an activity of the quest's
+  // sport reaches the quest goal) or off (back to Check in). Old ticks stay.
+  private async Task<Result<Unit>> ApplyStrava(string userId, ChallengeRecord record, Guid habitId, bool share)
+  {
+    if (!share)
+    {
+      var binding = await proofs.GetBinding(userId, habitId);
+      if (binding.IsFailure()) return binding.FailureOrDefault();
+      if (binding.Get() is not { Record.PluginKey: StravaProofPlugin.Key }) return new Unit();
+      return (await proofs.Unbind(userId, habitId)).Then(_ => new Unit(), Errors.MapNone);
+    }
+
+    var settings = JsonSerializer.Serialize(new StravaSettings
+    {
+      SportTypes = ChallengeRules.SportTypes(record.Activity),
+      MinDistanceM = record.GoalUnit switch
+      {
+        "km" => (double?)(record.GoalAmount * 1000m),
+        "mi" => (double?)(record.GoalAmount * 1609.344m),
+        _ => null,
+      },
+      MinMovingTimeS = record.GoalUnit == "min" ? (int?)(record.GoalAmount * 60m) : null,
+    }, Json);
+    return (await proofs.Bind(userId, habitId, StravaProofPlugin.Key, settings)).Then(_ => new Unit(), Errors.MapNone);
+  }
+
+  private async Task<Result<Challenge?>> Visible(string userId, Guid challengeId)
+  {
+    var found = await repo.Get(challengeId);
+    if (found.IsFailure()) return found;
+    return found.Get() is { } c && c.Participants.Any(p => p.User.UserId == userId &&
+                                                           p.Status is ParticipantStatus.Joined or ParticipantStatus.Asked)
+      ? c
+      : (Challenge?)null;
+  }
+
+  // The quest when the user hosts it; NotHost for another member, null otherwise.
+  private async Task<Result<Challenge?>> Hosted(string userId, Guid challengeId)
+  {
+    var found = await repo.Get(challengeId);
+    if (found.IsFailure()) return found;
+    if (found.Get() is not { } c ||
+        c.Participants.All(p => p.User.UserId != userId || p.Status != ParticipantStatus.Joined))
+      return (Challenge?)null;
+    return c.Principal.HostUserId == userId ? c : new ChallengeException(ChallengeError.NotHost);
+  }
+
+  private async Task<Result<(ChallengeLinkPrincipal, Challenge)>> ResolveLink(string code, DateTime nowUtc)
+  {
+    var normalized = (code ?? "").Trim().ToLowerInvariant();
+    var link = await repo.GetLink(normalized);
+    if (link.IsFailure()) return link.FailureOrDefault();
+    if (link.Get() is not { } l) return new NotFoundException("Invite link not found", typeof(ChallengeLinkPrincipal), normalized);
+    if (l.ExpiresAtUtc <= nowUtc) return new ChallengeException(ChallengeError.InviteExpired);
+    var found = await repo.Get(l.ChallengeId);
+    if (found.IsFailure()) return found.FailureOrDefault();
+    if (found.Get() is not { } c || c.Principal.Status == ChallengeStatus.Cancelled)
+      return new NotFoundException("Invite link not found", typeof(ChallengeLinkPrincipal), normalized);
+    if (c.Principal.Status == ChallengeStatus.Ended) return new ChallengeException(ChallengeError.JoinClosed);
+    return (l, c);
+  }
+
+  private static InvalidRequestException? Validate(ChallengeRecord r, string timezone)
+  {
+    var errors = new Dictionary<string, string[]>();
+    if (r.Name.Trim().Length is 0 or > ChallengeRules.NameMaxLength)
+      errors["name"] = [$"Name must be 1 to {ChallengeRules.NameMaxLength} characters"];
+    if (r.Habit.Trim().Length is 0 or > ChallengeRules.HabitMaxLength)
+      errors["habit"] = [$"Habit must be 1 to {ChallengeRules.HabitMaxLength} characters"];
+    if ((r.GoalAmount == null) != (r.GoalUnit == null))
+      errors["goalUnit"] = ["Give both a goal amount and its unit, or neither"];
+    else if (r.GoalAmount is { } a && (a <= 0 || a > ChallengeRules.MaxOwnGoal || !ChallengeRules.GoalUnits.Contains(r.GoalUnit)))
+      errors["goalAmount"] = ["The goal must be above 0, in km, mi or min"];
+    if (r.Activity != null && !ChallengeRules.Activities.Contains(r.Activity))
+      errors["activity"] = ["Activity must be run, walk, ride or swim"];
+    if (r.AllowStrava && r.Activity == null) errors["activity"] = ["Strava needs an activity"];
+    if (r.DaysOfWeek.Length == 0 || r.DaysOfWeek.Any(d => !Enum.TryParse<DayOfWeek>(d, true, out _)))
+      errors["daysOfWeek"] = ["Pick at least one day"];
+    if (r.LengthDays is < ChallengeRules.MinLength or > ChallengeRules.MaxLength)
+      errors["lengthDays"] = [$"Length must be {ChallengeRules.MinLength} to {ChallengeRules.MaxLength} days"];
+    if (!TimeZoneInfo.TryFindSystemTimeZoneById(timezone ?? "", out _)) errors["timezone"] = ["Unknown time zone"];
+    return errors.Count > 0 ? new InvalidRequestException(errors) : null;
+  }
+
+  private static ChallengeRecord Clean(ChallengeRecord r) => r with
+  {
+    Name = r.Name.Trim(),
+    Habit = r.Habit.Trim(),
+    Cover = string.IsNullOrWhiteSpace(r.Cover) ? null : r.Cover.Trim(),
+    DaysOfWeek = r.DaysOfWeek.Select(d => Enum.Parse<DayOfWeek>(d, true).ToString()).Distinct().ToArray(),
+  };
+
+  private static bool SameLocked(ChallengeRecord a, ChallengeRecord b) =>
+    a.Habit == b.Habit && a.GoalAmount == b.GoalAmount && a.GoalUnit == b.GoalUnit && a.Activity == b.Activity &&
+    a.LengthDays == b.LengthDays && a.AllowNfc == b.AllowNfc && a.AllowStrava == b.AllowStrava &&
+    a.DaysOfWeek.ToHashSet().SetEquals(b.DaysOfWeek);
+
+  // A member's quest dates: from their first date until the day before they left.
+  private static bool IsOn(Challenge c, ChallengeParticipantPrincipal m, DateOnly d) =>
+    c.Principal.IsScheduledOn(d) && m.StartsOn is { } s && d >= s && (m.LeftOn == null || d < m.LeftOn);
+
+  private static IEnumerable<(DateOnly, DateOnly?)> Spans(Challenge c) =>
+    c.Participants.Where(p => p.StartsOn != null && p.Status is ParticipantStatus.Joined or ParticipantStatus.Left)
+      .Select(p => (p.StartsOn!.Value, p.LeftOn));
+
+  // Enough days back to find the last 3 scheduled dates (one a week at the least).
+  private const int RestLookback = 7 * ChallengeRules.RestAfterMisses + 1;
+
+  private static bool Resting(Challenge c, ChallengeParticipantPrincipal m, DateOnly d, List<ChallengeCheck> checks,
+    DateTime nowUtc)
+  {
+    var earlier = new List<MemberDayStatus>();
+    for (var x = d.AddDays(-1); x >= d.AddDays(-RestLookback) && earlier.Count < ChallengeRules.RestAfterMisses;
+         x = x.AddDays(-1))
+      if (IsOn(c, m, x))
+        earlier.Add(StatusOn(m, x, checks, nowUtc));
+    return TeamStreak.Resting(earlier);
   }
 
   private static MemberDayStatus StatusOn(ChallengeParticipantPrincipal p, DateOnly date, List<ChallengeCheck> checks,
@@ -668,16 +1007,10 @@ public class ChallengeService(
   public static string Name(DayResult r) => r switch
   {
     DayResult.EveryoneFinished => "everyone_finished",
+    DayResult.Covered => "covered",
     DayResult.Held => "held",
     _ => "reset",
   };
-
-  // Members taking part now, in a stable order: host first, then by join time.
-  private static List<ChallengeParticipantPrincipal> Taking(Challenge c) =>
-  [
-    .. c.Participants.Where(p => p.Record.Status == ParticipantStatus.Joined && p.HabitId != null)
-      .OrderBy(p => p.User.UserId == c.Principal.HostUserId ? 0 : 1).ThenBy(p => p.JoinedAtUtc),
-  ];
 
   private async Task<List<ChallengeCheck>> Checks(Challenge c, DateOnly from, DateOnly to)
   {
@@ -686,7 +1019,7 @@ public class ChallengeService(
     return (List<ChallengeCheck>)await repo.ListChecks(habits, from, to);
   }
 
-  // One inbox item per challenge and date for each member.
+  // One inbox item per quest and date for each member.
   private static InboxNotificationRecord DayItem(Challenge c, DateOnly date, string title, string body,
     string? actorUserId) => new()
     {
@@ -694,31 +1027,23 @@ public class ChallengeService(
       Title = title,
       Body = body,
       ActorUserId = actorUserId,
-      Data = JsonSerializer.Serialize(new { challengeId = c.Principal.Id, date = date.ToString("yyyy-MM-dd") }),
+      Data = JsonSerializer.Serialize(new { challengeId = c.Principal.Id, date = date.ToString("yyyy-MM-dd") }, Json),
       DedupeKey = $"{InboxKinds.ChallengeDay}:{c.Principal.Id}:{date:yyyy-MM-dd}",
     };
 
-  private async Task NotifyChallengeInvite(Challenge c, string userId, string? hostUserId = null)
+  // Best effort, after the change is committed: a failed notification is logged, never undoing or
+  // failing the request.
+  private async Task Notify(string userId, InboxNotificationRecord record, bool upsert = false, bool bump = true)
   {
-    var host = hostUserId == null || hostUserId == c.Host.UserId
-      ? c.Host
-      : c.Participants.FirstOrDefault(p => p.User.UserId == hostUserId)?.User ?? c.Host;
-    await CircleService.Notify(logger, inbox, userId, new InboxNotificationRecord
+    try
     {
-      Kind = InboxKinds.ChallengeInvite,
-      Title = $"{host.Username} invited you",
-      Body = $"Join {c.Principal.Record.Task}",
-      ActorUserId = host.UserId,
-      Data = JsonSerializer.Serialize(new { challengeId = c.Principal.Id, circleId = c.Principal.CircleId }),
-      DedupeKey = $"{InboxKinds.ChallengeInvite}:{c.Principal.Id}",
-    });
-  }
-
-  // SlotsFull from the repository carries no counts: add the user's slots for the response.
-  private async Task<Exception> SlotsFailure(string userId, Exception e)
-  {
-    if (e is not ChallengeException { Error: ChallengeError.SlotsFull }) return e;
-    var slots = await Slots(userId);
-    return new ChallengeException(ChallengeError.SlotsFull) { Slots = slots.IsSuccess() ? slots.Get() : null };
+      var posted = upsert ? await inbox.Upsert(userId, record, bump) : await inbox.Post(userId, record);
+      if (posted.IsFailure())
+        logger.LogError(posted.FailureOrDefault(), "Inbox {Kind} to UserId={UserId} failed", record.Kind, userId);
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "Inbox {Kind} to UserId={UserId} threw", record.Kind, userId);
+    }
   }
 }

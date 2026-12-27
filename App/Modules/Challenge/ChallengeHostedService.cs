@@ -2,9 +2,9 @@ using Domain.Challenge;
 
 namespace App.Modules.Challenge;
 
-// Every 5 minutes: close joining at each deadline (cancel with fewer than 2), confirm finished
-// dates in order (team streak, grace days) and release slots whose last check is final.
-// Every step is idempotent, so overlapping ticks across pods are safe.
+// Every minute: confirm finished quest dates in order (group streak, grace days), queue the timed
+// pushes (still open, ends soon, send the link again) and send the pushes that are due. Every step
+// is idempotent (pushes are unique per subject), so overlapping ticks across pods are safe.
 public class ChallengeHostedService(
   IServiceProvider serviceProvider,
   ILogger<ChallengeHostedService> logger
@@ -15,7 +15,7 @@ public class ChallengeHostedService(
 
   public Task StartAsync(CancellationToken cancellationToken)
   {
-    _timer = new Timer(async _ => await DoWork(), null, TimeSpan.FromMinutes(3), TimeSpan.FromMinutes(5));
+    _timer = new Timer(async _ => await DoWork(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     logger.LogInformation("ChallengeHostedService started");
     return Task.CompletedTask;
   }

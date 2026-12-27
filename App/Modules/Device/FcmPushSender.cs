@@ -41,6 +41,34 @@ public class FcmPushSender(
       var o = options.CurrentValue;
       var access = await AccessToken(o);
       var ttl = (int)message.Ttl.TotalSeconds;
+      // Android shows one notification per tag (one per quest) on its channel: "quest" buzzes,
+      // "quest_quiet" doesn't. The app creates both channels.
+      var androidNotification = new Dictionary<string, object>();
+      if (message.ThreadId != null)
+      {
+        androidNotification["tag"] = message.ThreadId;
+        androidNotification["channel_id"] = message.Silent ? "quest_quiet" : "quest";
+      }
+
+      if (message.Silent) androidNotification["notification_priority"] = "PRIORITY_LOW";
+      var android = new Dictionary<string, object> { ["priority"] = "high", ["ttl"] = $"{ttl}s" };
+      if (androidNotification.Count > 0) android["notification"] = androidNotification;
+      if (message.CollapseKey != null) android["collapse_key"] = message.CollapseKey;
+
+      var headers = new Dictionary<string, string>
+      {
+        ["apns-priority"] = "10",
+        ["apns-expiration"] = DateTimeOffset.UtcNow.AddSeconds(ttl).ToUnixTimeSeconds().ToString(),
+      };
+      if (message.CollapseKey != null) headers["apns-collapse-id"] = message.CollapseKey;
+      // content-available wakes the app briefly, so it can drop a reminder the push made moot (and
+      // refresh the home screen widget).
+      var aps = new Dictionary<string, object> { ["content-available"] = 1 };
+      if (message.Silent) aps["interruption-level"] = "passive";
+      else aps["sound"] = "default";
+      if (message.ThreadId != null) aps["thread-id"] = message.ThreadId;
+      if (message.Category != null) aps["category"] = message.Category;
+
       var body = new
       {
         message = new
@@ -48,17 +76,8 @@ public class FcmPushSender(
           token,
           notification = new { title = message.Title, body = message.Body },
           data = message.Data,
-          android = new { priority = "high", ttl = $"{ttl}s" },
-          apns = new
-          {
-            headers = new Dictionary<string, string>
-            {
-              ["apns-priority"] = "10",
-              ["apns-expiration"] = DateTimeOffset.UtcNow.AddSeconds(ttl).ToUnixTimeSeconds().ToString(),
-            },
-            // content-available wakes the app briefly, so it can drop a reminder the push made moot.
-            payload = new { aps = new Dictionary<string, object> { ["sound"] = "default", ["content-available"] = 1 } }
-          }
+          android,
+          apns = new { headers, payload = new { aps } }
         }
       };
       using var request = new HttpRequestMessage(HttpMethod.Post, $"v1/projects/{o.ProjectId}/messages:send")

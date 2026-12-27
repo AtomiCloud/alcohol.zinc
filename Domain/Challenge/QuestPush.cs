@@ -1,0 +1,88 @@
+using Domain.Check;
+
+namespace Domain.Challenge;
+
+// What a quest push is about. Each is composed when it is sent, from the quest as it is then, and
+// dropped when it no longer applies (e.g. the friend already checked in).
+public static class QuestPushKinds
+{
+  public const string Finished = "finished"; // friends finished; to members still open, several in one
+  public const string LastOne = "last_one"; // only the last person still open
+  public const string Nudge = "nudge";
+  public const string StillOpen = "still_open"; // 8:30 pm, one for all quests
+  public const string PlusOne = "plus_one"; // next morning, silent; buzzes at 7, 30 and 100
+  public const string EndsSoon = "ends_soon"; // 3 days before the end, once
+  public const string WantsIn = "wants_in"; // host only
+  public const string Joined = "joined"; // silent, except the first join that starts the quest
+  public const string LetIn = "let_in"; // to the friend the host let in
+  public const string SendAgain = "send_again"; // nobody joined in 2 days, to the host, once
+  public const string Ended = "ended";
+}
+
+public enum QuestPushStatus
+{
+  Pending = 0,
+  Sent = 1,
+  Dropped = 2,
+}
+
+// One push waiting to go out (or sent). DedupeKey keeps one per subject, e.g. one "finished" per
+// member and date. Timezone is the recipient's, for quiet hours and the daily buzz count.
+public record QuestPushRecord
+{
+  public required string UserId { get; init; }
+  public required string Kind { get; init; }
+  public Guid? ChallengeId { get; init; }
+  public DateOnly? Date { get; init; }
+  public string? ActorUserId { get; init; }
+  public required string Timezone { get; init; }
+  public required string DedupeKey { get; init; }
+  public required DateTime NotBeforeUtc { get; init; }
+}
+
+public record QuestPushPrincipal
+{
+  public required Guid Id { get; init; }
+  public required QuestPushStatus Status { get; init; }
+  public DateTime? SentAtUtc { get; init; }
+  public bool Buzzed { get; init; }
+  public required QuestPushRecord Record { get; init; }
+}
+
+// Send now (Buzz: with sound) or wait until WaitUntilUtc.
+public record PushDecision(bool Send, bool Buzz, DateTime? WaitUntilUtc);
+
+// The calm rules for quest pushes: nothing before 8 am in your own time, at most 3 buzzes a day
+// across all quests, 2 hours apart. A push over the 3 still arrives, silently.
+public static class BuzzRules
+{
+  public const int MaxBuzzesPerDay = 3;
+  public static readonly TimeSpan MinGap = TimeSpan.FromHours(2);
+  public static readonly TimeSpan QuietUntil = TimeSpan.FromHours(8);
+  public static readonly TimeSpan StillOpenAt = new(20, 30, 0);
+
+  // recentBuzzesUtc: this person's buzzes over the last day or so; only today's (local) count.
+  public static PushDecision Decide(DateTime nowUtc, TimeZoneInfo tz, bool wantsBuzz,
+    IReadOnlyCollection<DateTime> recentBuzzesUtc)
+  {
+    var local = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, tz);
+    if (local.TimeOfDay < QuietUntil) return new PushDecision(false, false, NextMorning(nowUtc, tz));
+    if (!wantsBuzz) return new PushDecision(true, false, null);
+
+    var today = DateOnly.FromDateTime(local);
+    var todays = recentBuzzesUtc
+      .Where(b => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(b, tz)) == today).ToList();
+    if (todays.Count >= MaxBuzzesPerDay) return new PushDecision(true, false, null);
+    var last = recentBuzzesUtc.Count == 0 ? (DateTime?)null : recentBuzzesUtc.Max();
+    if (last is { } l && nowUtc - l < MinGap) return new PushDecision(false, false, l + MinGap);
+    return new PushDecision(true, true, null);
+  }
+
+  // The next 8 am in the zone (today's when it is still before 8 am).
+  public static DateTime NextMorning(DateTime nowUtc, TimeZoneInfo tz)
+  {
+    var local = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, tz);
+    var day = local.TimeOfDay < QuietUntil ? local.Date : local.Date.AddDays(1);
+    return CheckWindow.ToUtc(day + QuietUntil, tz);
+  }
+}

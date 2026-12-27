@@ -10,8 +10,6 @@ public interface IEntitlementService
   // The habit limit of a given plan, e.g. the one a scheduled downgrade lands on.
   Task<Result<Quota>> HabitQuotaFor(string tier);
   Task<Result<Quota>> SkipQuota(string userId);
-  // Challenges at once (challenge slots), separate from the habit limit.
-  Task<Result<Quota>> ChallengeQuota(string userId);
   Task<Result<Quota>> VacationWindowQuota(string userId);
   // Not counted: the longest single vacation, in days (both ends included).
   Task<Result<Quota>> VacationMaxDaysQuota(string userId);
@@ -20,6 +18,9 @@ public interface IEntitlementService
 
   // Re-enabling a habit doesn't change the habit count (disabled habits count), so it only checks.
   Task<Result<Unit>> EnsureHabitsAllowed(string userId);
+
+  // Whether the user's plan has the feature (e.g. proof.strava).
+  Task<Result<bool>> Allows(string userId, string feature);
 
   // The user's plan must have the plugin's feature (a new binding; a stored one is only suspended).
   Task<Result<Unit>> EnsureProofPluginAllowed(string userId, PluginManifest plugin);

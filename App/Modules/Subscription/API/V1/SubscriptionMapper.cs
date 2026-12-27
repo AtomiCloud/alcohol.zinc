@@ -25,7 +25,6 @@ public static class SubscriptionMapper
         t.Value.VacationMaxDays,
         freezePolicy,
         t.Value.Features,
-        t.Value.ChallengesMax,
         t.Value.StoreProductId,
         t.Value.StoreBasePlanId))
       .ToList();

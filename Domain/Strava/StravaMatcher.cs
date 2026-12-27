@@ -2,10 +2,10 @@ namespace Domain.Strava;
 
 // A Strava habit that an activity can still prove on the day: scheduled, and not skipped,
 // frozen, on vacation or done another way. SortTime: habit time, else reminder (null last).
-public record MatchHabit(Guid HabitId, TimeOnly? SortTime, int SortOrder, IReadOnlySet<string> SportTypes);
+public record MatchHabit(Guid HabitId, TimeOnly? SortTime, int SortOrder, StravaSettings Settings);
 
 public record MatchActivity(long ActivityId, DateTime StartUtc, string SportType, bool Manual,
-  StravaAssignment Assignment);
+  StravaAssignment Assignment, double? DistanceM = null, int? MovingTimeS = null);
 
 // Decides which habit each of a day's activities proves. One activity proves at most one habit
 // and one habit takes at most one activity. Only non-manual activities of a sport type the
@@ -71,7 +71,8 @@ public static class StravaMatcher
     return result;
   }
 
-  public static bool Fits(MatchActivity a, MatchHabit h) => !a.Manual && h.SportTypes.Contains(a.SportType);
+  public static bool Fits(MatchActivity a, MatchHabit h) =>
+    h.Settings.Fits(a.SportType, a.Manual, a.DistanceM, a.MovingTimeS);
 
   // Size of a maximum matching (augmenting paths); a day has a handful of each.
   private static int MaxMatching(List<MatchActivity> activities, List<MatchHabit> habits)

@@ -11,15 +11,10 @@ public static class InboxKinds
   public const string FriendMissed = "friend_missed"; // Actor missed a habit you watch
   public const string FreezePolicy = "freeze_policy"; // Once: your freeze balance under the starter-weekly policy
   public const string CharityDecommissioned = "charity_decommissioned"; // A charity your habits give to no longer takes donations
-  public const string CircleInvite = "circle_invite"; // Actor invited you to a circle (and maybe a challenge)
-  public const string ChallengeInvite = "challenge_invite"; // Actor invited you to a challenge in your circle
-  public const string ChallengeDay = "challenge_day"; // One item per challenge and date: progress, nudges, streak
-  public const string ChallengeStarted = "challenge_started";
-  public const string ChallengeCancelled = "challenge_cancelled";
-  public const string ChallengeGraceUsed = "challenge_grace_used"; // Only to the member whose grace day was used
-  public const string ChallengeResults = "challenge_results";
-  public const string CircleRemoved = "circle_removed";
-  public const string CircleOwner = "circle_owner";
+  public const string ChallengeDay = "challenge_day"; // One item per quest and date: progress, nudges, streak
+  public const string ChallengeRequest = "challenge_request"; // To the host: Actor wants in
+  public const string ChallengeJoined = "challenge_joined"; // Actor joined your quest, or you're in
+  public const string ChallengeResults = "challenge_results"; // The quest ended
   public const string StravaDone = "strava_done"; // One per habit and day: Strava completed it (kept 7 days)
 }
 

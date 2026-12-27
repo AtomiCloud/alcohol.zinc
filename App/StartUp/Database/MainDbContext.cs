@@ -91,15 +91,13 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
   public DbSet<FriendInviteData> FriendInvites { get; set; }
   public DbSet<InboxNotificationData> InboxNotifications { get; set; }
   public DbSet<HabitFriendWatcherData> HabitFriendWatchers { get; set; }
-  // Friend quests: circles, their invites and links, challenges, members, confirmed dates, nudges
-  public DbSet<CircleData> Circles { get; set; }
-  public DbSet<CircleMemberData> CircleMembers { get; set; }
-  public DbSet<CircleInviteData> CircleInvites { get; set; }
-  public DbSet<CircleLinkData> CircleLinks { get; set; }
+  // Friend quests: quests, members, confirmed dates, nudges, share links and the push queue
   public DbSet<ChallengeData> Challenges { get; set; }
   public DbSet<ChallengeParticipantData> ChallengeParticipants { get; set; }
   public DbSet<ChallengeDayData> ChallengeDays { get; set; }
   public DbSet<ChallengeNudgeData> ChallengeNudges { get; set; }
+  public DbSet<ChallengeLinkData> ChallengeLinks { get; set; }
+  public DbSet<QuestPushData> QuestPushes { get; set; }
   // Push: each phone's FCM token
   public DbSet<DeviceTokenData> DeviceTokens { get; set; }
   // public DbSet<CompletionData> Completions { get; set; }
@@ -274,32 +272,10 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
     watcher.HasOne(x => x.Habit).WithMany().HasForeignKey(x => x.HabitId).OnDelete(DeleteBehavior.Cascade);
     watcher.HasOne(x => x.FriendUser).WithMany().HasForeignKey(x => x.FriendUserId).OnDelete(DeleteBehavior.Cascade);
 
-    // Friend quests. A deleted account leaves its circles and challenges (cascades on its rows);
-    // a circle whose owner is deleted goes with them (ownership transfer happens before deletion).
-    var circle = modelBuilder.Entity<CircleData>();
-    circle.HasOne(x => x.Owner).WithMany().HasForeignKey(x => x.OwnerUserId).OnDelete(DeleteBehavior.Cascade);
-    circle.HasMany(x => x.Members).WithOne(m => m.Circle).HasForeignKey(m => m.CircleId).OnDelete(DeleteBehavior.Cascade);
-
-    var circleMember = modelBuilder.Entity<CircleMemberData>();
-    circleMember.HasIndex(x => new { x.CircleId, x.UserId }).IsUnique();
-    circleMember.HasIndex(x => x.UserId);
-    circleMember.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
-
-    var circleInvite = modelBuilder.Entity<CircleInviteData>();
-    circleInvite.HasIndex(x => new { x.CircleId, x.InviteeUserId }).IsUnique().HasFilter("\"Status\" = 0");
-    circleInvite.HasIndex(x => x.InviteeUserId);
-    circleInvite.HasOne(x => x.Circle).WithMany().HasForeignKey(x => x.CircleId).OnDelete(DeleteBehavior.Cascade);
-    circleInvite.HasOne(x => x.Inviter).WithMany().HasForeignKey(x => x.InviterUserId).OnDelete(DeleteBehavior.Cascade);
-    circleInvite.HasOne(x => x.Invitee).WithMany().HasForeignKey(x => x.InviteeUserId).OnDelete(DeleteBehavior.Cascade);
-
-    var circleLink = modelBuilder.Entity<CircleLinkData>();
-    circleLink.HasIndex(x => x.CircleId);
-    circleLink.HasOne(x => x.Circle).WithMany().HasForeignKey(x => x.CircleId).OnDelete(DeleteBehavior.Cascade);
-
+    // Friend quests. A deleted account leaves its quests (cascades on its rows); a quest whose host
+    // is deleted goes with them.
     var challenge = modelBuilder.Entity<ChallengeData>();
-    challenge.HasIndex(x => x.CircleId);
     challenge.HasIndex(x => x.Status);
-    challenge.HasOne(x => x.Circle).WithMany().HasForeignKey(x => x.CircleId).OnDelete(DeleteBehavior.Cascade);
     challenge.HasOne(x => x.Host).WithMany().HasForeignKey(x => x.HostUserId).OnDelete(DeleteBehavior.Cascade);
     challenge.HasMany(x => x.Participants).WithOne(p => p.Challenge).HasForeignKey(p => p.ChallengeId)
       .OnDelete(DeleteBehavior.Cascade);
@@ -319,6 +295,17 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
     nudge.HasOne(x => x.Challenge).WithMany().HasForeignKey(x => x.ChallengeId).OnDelete(DeleteBehavior.Cascade);
     nudge.HasOne(x => x.Target).WithMany().HasForeignKey(x => x.TargetUserId).OnDelete(DeleteBehavior.Cascade);
     nudge.HasOne(x => x.Sender).WithMany().HasForeignKey(x => x.SenderUserId).OnDelete(DeleteBehavior.Cascade);
+
+    var link = modelBuilder.Entity<ChallengeLinkData>();
+    link.HasIndex(x => new { x.ChallengeId, x.UserId });
+    link.HasOne(x => x.Challenge).WithMany().HasForeignKey(x => x.ChallengeId).OnDelete(DeleteBehavior.Cascade);
+    link.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+
+    var questPush = modelBuilder.Entity<QuestPushData>();
+    questPush.HasIndex(x => x.DedupeKey).IsUnique();
+    questPush.HasIndex(x => new { x.Status, x.NotBeforeUtc });
+    questPush.HasIndex(x => new { x.UserId, x.SentAtUtc });
+    questPush.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
 
     habit.HasIndex(h => h.ChallengeId);
 
