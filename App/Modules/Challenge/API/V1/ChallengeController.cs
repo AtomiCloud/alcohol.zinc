@@ -160,14 +160,19 @@ public class ChallengeController(IChallengeService service, IAuthHelper authHelp
   }
 
   // Public (argon's page t.lazytax.club/c/{code}): the inviter's username and the quest, never other
-  // names. 404 for an unknown code, 410 only when the link has expired. Rate limited per client.
+  // names. 404 for an unknown code, 410 only when the link has expired, 409 once the quest ended.
+  // Rate limited per client.
   [AllowAnonymous, EnableRateLimiting(RateLimitService.PublicLink), HttpGet("link/{code}/preview")]
   public async Task<ActionResult<LinkPreviewRes>> PreviewLink(string code)
   {
     var result = await service.PreviewLink(code, DateTime.UtcNow);
     if (result.IsSuccess()) return result.Get() is { } p ? this.Ok(p.ToRes()) : this.NotFound();
-    if (result.FailureOrDefault() is ChallengeException) return this.StatusCode(StatusCodes.Status410Gone);
-    throw result.FailureOrDefault();
+    return result.FailureOrDefault() switch
+    {
+      ChallengeException { Error: ChallengeError.InviteExpired } => this.StatusCode(StatusCodes.Status410Gone),
+      ChallengeException => this.StatusCode(StatusCodes.Status409Conflict), // the quest ended
+      var e => throw e,
+    };
   }
 
   private static EntityNotFound NotFound(Guid id) =>
