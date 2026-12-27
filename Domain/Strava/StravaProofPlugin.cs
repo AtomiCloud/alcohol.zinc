@@ -8,10 +8,21 @@ namespace Domain.Strava;
 public class StravaSettings
 {
   public string[] SportTypes { get; set; } = [];
+
+  // A quest goal: the activity must reach this distance (metres) or moving time (seconds).
+  public double? MinDistanceM { get; set; }
+  public int? MinMovingTimeS { get; set; }
+
+  // Whether an activity with this sport, distance and moving time completes the habit.
+  public bool Fits(string sportType, bool manual, double? distanceM, int? movingTimeS) =>
+    !manual && SportTypes.Contains(sportType)
+    && (MinDistanceM is not { } d || distanceM >= d)
+    && (MinMovingTimeS is not { } t || movingTimeS >= t);
 }
 
-// Completes a habit on a recorded Strava activity of a bound sport type, any length. Activities
-// typed in by hand (manual) never count. Evidence carries the activity ID only, no Strava data.
+// Completes a habit on a recorded Strava activity of a bound sport type, of any length unless the
+// binding sets a goal (quests). Activities typed in by hand (manual) never count. Evidence carries
+// the activity ID only, no Strava data.
 public sealed class StravaProofPlugin(IStravaConnectionRepository connections)
   : ProofPlugin<StravaSettings, StravaActivity>
 {
@@ -47,7 +58,9 @@ public sealed class StravaProofPlugin(IStravaConnectionRepository connections)
           type = "array",
           minItems = 1,
           items = new { type = "string", @enum = SportTypes }
-        }
+        },
+        minDistanceM = new { type = "number", exclusiveMinimum = 0 },
+        minMovingTimeS = new { type = "integer", exclusiveMinimum = 0 }
       },
       required = new[] { "sportTypes" },
       additionalProperties = false
@@ -59,9 +72,11 @@ public sealed class StravaProofPlugin(IStravaConnectionRepository connections)
   {
     if (settings.SportTypes.Length == 0) return new() { ["sportTypes"] = ["Pick at least one sport type"] };
     var unknown = settings.SportTypes.Where(t => !SportTypes.Contains(t)).ToArray();
-    return unknown.Length > 0
-      ? new() { ["sportTypes"] = [$"Unknown Strava sport type: {string.Join(", ", unknown)}"] }
-      : [];
+    if (unknown.Length > 0)
+      return new() { ["sportTypes"] = [$"Unknown Strava sport type: {string.Join(", ", unknown)}"] };
+    if (settings.MinDistanceM <= 0) return new() { ["minDistanceM"] = ["The distance goal must be above 0"] };
+    if (settings.MinMovingTimeS <= 0) return new() { ["minMovingTimeS"] = ["The time goal must be above 0"] };
+    return [];
   }
 
   protected override async Task<Result<Unit>> OnBind(ProofBinding binding, StravaSettings settings)
@@ -75,7 +90,8 @@ public sealed class StravaProofPlugin(IStravaConnectionRepository connections)
 
   protected override Task<Result<ProofVerdict?>> Evaluate(StravaSettings settings, StravaActivity payload,
     ProofEvent e, ProofWindow window) =>
-    Task.FromResult<Result<ProofVerdict?>>(!payload.Manual && settings.SportTypes.Contains(payload.SportType)
+    Task.FromResult<Result<ProofVerdict?>>(settings.Fits(payload.SportType, payload.Manual, payload.Distance,
+      payload.MovingTime)
       ? new ProofVerdict(EvidenceVerdict.Passed)
       : null);
 }

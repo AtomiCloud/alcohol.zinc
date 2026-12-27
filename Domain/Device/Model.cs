@@ -20,8 +20,16 @@ public record DevicePrincipal
 }
 
 // A phone notification. Data reaches the app on tap (string values only). A phone that stays off
-// longer than Ttl never gets it.
-public record PushMessage(string Title, string Body, Dictionary<string, string> Data, TimeSpan Ttl);
+// longer than Ttl never gets it. Silent: shown without sound. ThreadId groups notifications (one
+// group per quest); CollapseKey replaces an earlier one with the same key. Category: the iPhone's
+// notification actions (e.g. QUEST_OPEN: Check in, Later).
+public record PushMessage(string Title, string Body, Dictionary<string, string> Data, TimeSpan Ttl)
+{
+  public bool Silent { get; init; }
+  public string? ThreadId { get; init; }
+  public string? CollapseKey { get; init; }
+  public string? Category { get; init; }
+}
 
 public enum PushResult
 {

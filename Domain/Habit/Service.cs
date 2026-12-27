@@ -47,13 +47,13 @@ public class HabitService(
       return (HabitVersionPrincipal?)null;
     }
 
-    // A challenge habit keeps the shared task, days and locked timezone, and stays on until the
-    // challenge ends: leaving the challenge is the way out. Reminder, time and stake stay editable.
+    // A quest habit keeps the shared task, days and locked timezone, has no money stake, and stays
+    // on until the quest ends: leaving the quest is the way out. Reminder and time stay editable.
     if (habit.Record.ChallengeId != null)
     {
       var current = (HabitVersionPrincipal?)await repo.GetCurrentVersion(userId, habitId);
       if (current == null) return (HabitVersionPrincipal?)null;
-      if (!enabled || ChangesSharedParts(current.Record, versionRecord))
+      if (!enabled || ChangesSharedParts(current.Record, versionRecord) || versionRecord.Stake.Amount != 0)
         return new Challenge.ChallengeException(Challenge.ChallengeError.HabitLocked);
     }
 

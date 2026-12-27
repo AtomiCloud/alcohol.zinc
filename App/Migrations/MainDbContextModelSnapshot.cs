@@ -112,14 +112,28 @@ namespace App.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Activity")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<bool>("AllowNfc")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AllowStrava")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AutoLetIn")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("BestStreak")
                         .HasColumnType("integer");
 
-                    b.Property<Guid>("CircleId")
-                        .HasColumnType("uuid");
-
                     b.Property<DateOnly?>("ConfirmedThrough")
                         .HasColumnType("date");
+
+                    b.Property<string>("Cover")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -131,21 +145,38 @@ namespace App.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
-                    b.Property<DateOnly?>("EndedOn")
-                        .HasColumnType("date");
+                    b.Property<decimal?>("GoalAmount")
+                        .HasColumnType("numeric");
+
+                    b.Property<string>("GoalUnit")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<string>("Habit")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("HostUserId")
                         .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
-                    b.Property<DateTime>("JoinDeadlineUtc")
-                        .HasColumnType("timestamp with time zone");
+                    b.Property<int>("LengthDays")
+                        .HasColumnType("integer");
 
-                    b.Property<bool>("OpenToLink")
-                        .HasColumnType("boolean");
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
-                    b.Property<DateOnly>("StartDate")
+                    b.Property<Guid?>("NextId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PreviousId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("StartDate")
                         .HasColumnType("date");
 
                     b.Property<int>("Status")
@@ -156,12 +187,7 @@ namespace App.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
-                    b.Property<int>("Weeks")
-                        .HasColumnType("integer");
-
                     b.HasKey("Id");
-
-                    b.HasIndex("CircleId");
 
                     b.HasIndex("HostUserId");
 
@@ -185,6 +211,9 @@ namespace App.Migrations
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date");
 
+                    b.Property<int>("GraceUsed")
+                        .HasColumnType("integer");
+
                     b.Property<int>("Result")
                         .HasColumnType("integer");
 
@@ -197,6 +226,35 @@ namespace App.Migrations
                         .IsUnique();
 
                     b.ToTable("ChallengeDays");
+                });
+
+            modelBuilder.Entity("App.Modules.Challenge.Data.ChallengeLinkData", b =>
+                {
+                    b.Property<string>("Code")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("ChallengeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("Code");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("ChallengeId", "UserId");
+
+                    b.ToTable("ChallengeLinks");
                 });
 
             modelBuilder.Entity("App.Modules.Challenge.Data.ChallengeNudgeData", b =>
@@ -248,28 +306,36 @@ namespace App.Migrations
                     b.Property<Guid>("ChallengeId")
                         .HasColumnType("uuid");
 
-                    b.Property<DateOnly?>("GraceUsedOn")
-                        .HasColumnType("date");
-
                     b.Property<Guid?>("HabitId")
                         .HasColumnType("uuid");
 
-                    b.Property<DateTime>("InvitedAtUtc")
+                    b.Property<string>("InvitedByUserId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTime>("JoinedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<DateTime?>("JoinedAtUtc")
-                        .HasColumnType("timestamp with time zone");
+                    b.Property<DateOnly?>("LeftOn")
+                        .HasColumnType("date");
 
                     b.Property<bool>("Muted")
                         .HasColumnType("boolean");
 
-                    b.Property<DateTime?>("SlotReleasedAtUtc")
-                        .HasColumnType("timestamp with time zone");
+                    b.Property<decimal?>("OwnGoal")
+                        .HasColumnType("numeric");
+
+                    b.Property<bool?>("ShareDone")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateOnly?>("StartsOn")
+                        .HasColumnType("date");
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
                     b.Property<string>("Timezone")
+                        .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
@@ -290,121 +356,51 @@ namespace App.Migrations
                     b.ToTable("ChallengeParticipants");
                 });
 
-            modelBuilder.Entity("App.Modules.Challenge.Data.CircleData", b =>
+            modelBuilder.Entity("App.Modules.Challenge.Data.QuestPushData", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<DateTime?>("ArchivedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<string>("OwnerUserId")
-                        .IsRequired()
+                    b.Property<string>("ActorUserId")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
-                    b.HasKey("Id");
-
-                    b.HasIndex("OwnerUserId");
-
-                    b.ToTable("Circles");
-                });
-
-            modelBuilder.Entity("App.Modules.Challenge.Data.CircleInviteData", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
+                    b.Property<bool>("Buzzed")
+                        .HasColumnType("boolean");
 
                     b.Property<Guid?>("ChallengeId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("CircleId")
-                        .HasColumnType("uuid");
-
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<DateTime>("ExpiresAtUtc")
+                    b.Property<DateOnly?>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("DedupeKey")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime>("NotBeforeUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("InviteeUserId")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<string>("InviterUserId")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<DateTime?>("ResolvedAtUtc")
+                    b.Property<DateTime?>("SentAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
-                    b.HasKey("Id");
-
-                    b.HasIndex("InviteeUserId");
-
-                    b.HasIndex("InviterUserId");
-
-                    b.HasIndex("CircleId", "InviteeUserId")
-                        .IsUnique()
-                        .HasFilter("\"Status\" = 0");
-
-                    b.ToTable("CircleInvites");
-                });
-
-            modelBuilder.Entity("App.Modules.Challenge.Data.CircleLinkData", b =>
-                {
-                    b.Property<string>("Code")
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<Guid?>("ChallengeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("CircleId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime>("ExpiresAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime?>("RevokedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("Code");
-
-                    b.HasIndex("CircleId");
-
-                    b.ToTable("CircleLinks");
-                });
-
-            modelBuilder.Entity("App.Modules.Challenge.Data.CircleMemberData", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("CircleId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("JoinedAtUtc")
-                        .HasColumnType("timestamp with time zone");
+                    b.Property<string>("Timezone")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("UserId")
                         .IsRequired()
@@ -413,12 +409,14 @@ namespace App.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId");
-
-                    b.HasIndex("CircleId", "UserId")
+                    b.HasIndex("DedupeKey")
                         .IsUnique();
 
-                    b.ToTable("CircleMembers");
+                    b.HasIndex("Status", "NotBeforeUtc");
+
+                    b.HasIndex("UserId", "SentAtUtc");
+
+                    b.ToTable("QuestPushes");
                 });
 
             modelBuilder.Entity("App.Modules.Charities.Data.CharityCauseData", b =>
@@ -2047,19 +2045,11 @@ namespace App.Migrations
 
             modelBuilder.Entity("App.Modules.Challenge.Data.ChallengeData", b =>
                 {
-                    b.HasOne("App.Modules.Challenge.Data.CircleData", "Circle")
-                        .WithMany()
-                        .HasForeignKey("CircleId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
                     b.HasOne("App.Modules.Users.Data.UserData", "Host")
                         .WithMany()
                         .HasForeignKey("HostUserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
-
-                    b.Navigation("Circle");
 
                     b.Navigation("Host");
                 });
@@ -2073,6 +2063,25 @@ namespace App.Migrations
                         .IsRequired();
 
                     b.Navigation("Challenge");
+                });
+
+            modelBuilder.Entity("App.Modules.Challenge.Data.ChallengeLinkData", b =>
+                {
+                    b.HasOne("App.Modules.Challenge.Data.ChallengeData", "Challenge")
+                        .WithMany()
+                        .HasForeignKey("ChallengeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("App.Modules.Users.Data.UserData", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Challenge");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("App.Modules.Challenge.Data.ChallengeNudgeData", b =>
@@ -2121,70 +2130,13 @@ namespace App.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("App.Modules.Challenge.Data.CircleData", b =>
+            modelBuilder.Entity("App.Modules.Challenge.Data.QuestPushData", b =>
                 {
-                    b.HasOne("App.Modules.Users.Data.UserData", "Owner")
-                        .WithMany()
-                        .HasForeignKey("OwnerUserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Owner");
-                });
-
-            modelBuilder.Entity("App.Modules.Challenge.Data.CircleInviteData", b =>
-                {
-                    b.HasOne("App.Modules.Challenge.Data.CircleData", "Circle")
-                        .WithMany()
-                        .HasForeignKey("CircleId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("App.Modules.Users.Data.UserData", "Invitee")
-                        .WithMany()
-                        .HasForeignKey("InviteeUserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("App.Modules.Users.Data.UserData", "Inviter")
-                        .WithMany()
-                        .HasForeignKey("InviterUserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Circle");
-
-                    b.Navigation("Invitee");
-
-                    b.Navigation("Inviter");
-                });
-
-            modelBuilder.Entity("App.Modules.Challenge.Data.CircleLinkData", b =>
-                {
-                    b.HasOne("App.Modules.Challenge.Data.CircleData", "Circle")
-                        .WithMany()
-                        .HasForeignKey("CircleId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Circle");
-                });
-
-            modelBuilder.Entity("App.Modules.Challenge.Data.CircleMemberData", b =>
-                {
-                    b.HasOne("App.Modules.Challenge.Data.CircleData", "Circle")
-                        .WithMany("Members")
-                        .HasForeignKey("CircleId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
                     b.HasOne("App.Modules.Users.Data.UserData", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
-
-                    b.Navigation("Circle");
 
                     b.Navigation("User");
                 });
@@ -2639,11 +2591,6 @@ namespace App.Migrations
             modelBuilder.Entity("App.Modules.Challenge.Data.ChallengeData", b =>
                 {
                     b.Navigation("Participants");
-                });
-
-            modelBuilder.Entity("App.Modules.Challenge.Data.CircleData", b =>
-                {
-                    b.Navigation("Members");
                 });
 
             modelBuilder.Entity("App.Modules.Habit.Data.HabitData", b =>

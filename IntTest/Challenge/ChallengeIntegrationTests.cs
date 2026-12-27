@@ -1,6 +1,9 @@
+using System.Text.Json;
+using App.Modules.Challenge.API.V1;
 using App.Modules.Challenge.Data;
 using App.Modules.Check.Data;
 using App.Modules.Configurations.Data;
+using App.Modules.Device.Data;
 using App.Modules.Friend.Data;
 using App.Modules.Habit.Data;
 using App.Modules.HabitVersion.Data;
@@ -12,7 +15,7 @@ using App.StartUp.Registry;
 using CSharp_Result;
 using Domain.Challenge;
 using Domain.Check;
-using Domain.Circle;
+using Domain.Device;
 using Domain.Entitlement;
 using Domain.Habit;
 using Domain.Notification;
@@ -24,27 +27,28 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace IntTest.Challenge;
 
-// Circles and challenges over a real Postgres (PENALTY_TEST_DB), driven through the real check
-// scheduler, so streaks, grace days, inbox items and slots come from real checks.
+// Friend quests over a real Postgres (PENALTY_TEST_DB), driven through the real check scheduler, so
+// streaks, grace days, inbox items and pushes come from real checks.
 public class ChallengeIntegrationTests : IAsyncLifetime
 {
-  private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed challenge tests.";
+  private const string SkipReason = "PENALTY_TEST_DB not set; skipping DB-backed quest tests.";
   private readonly string? _conn = TestDb.Scope(Environment.GetEnvironmentVariable("PENALTY_TEST_DB"), nameof(ChallengeIntegrationTests));
   private MainDbContext _db = null!;
   private IAsyncDisposable? _owned;
 
-  // Monday 1 March 2027 at noon in Singapore. Daily habit starting Thursday 4 March for 1 week.
+  // Monday 1 March 2027 at noon in Singapore (UTC+8).
   private static readonly DateTime Now = new(2027, 3, 1, 4, 0, 0, DateTimeKind.Utc);
-  private static readonly DateOnly Thu = new(2027, 3, 4);
-  private static readonly DateOnly Sat = new(2027, 3, 6);
-  private const string Walk20 = "Walk 20 min";
+  private static readonly DateOnly Mon = new(2027, 3, 1);
   private const string Sg = "Asia/Singapore";
   private const string La = "America/Los_Angeles";
 
   private static readonly string[] Daily =
     ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
-  private readonly int _slotLimit = 2;
+  // Who is on a plan with Strava (Pro or Ultimate); everyone else is on Free.
+  private readonly HashSet<string> _pro = [];
+  private readonly FakeProofs _proofs = new();
+  private readonly FakePushSender _pushes = new();
 
   public async Task InitializeAsync()
   {
@@ -59,12 +63,12 @@ public class ChallengeIntegrationTests : IAsyncLifetime
     await TestDb.DisposeAsync(_owned, _db);
   }
 
-  private sealed class Plan(Func<int> slots) : IEntitlementService
+  private sealed class Plan(HashSet<string> pro) : IEntitlementService
   {
     public Task<Result<Quota>> HabitQuota(string userId) =>
-      Task.FromResult<Result<Quota>>(new Quota("free", EntitlementKeys.HabitsMax, 2));
-    public Task<Result<Quota>> ChallengeQuota(string userId) =>
-      Task.FromResult<Result<Quota>>(new Quota("free", EntitlementKeys.ChallengesMax, slots()));
+      Task.FromResult<Result<Quota>>(new Quota("free", EntitlementKeys.HabitsMax, 1));
+    public Task<Result<bool>> Allows(string userId, string feature) =>
+      Task.FromResult<Result<bool>>(feature == "proof.strava" && pro.Contains(userId));
     public Task<Result<Quota>> HabitQuotaFor(string tier) => throw new NotImplementedException();
     public Task<Result<Quota>> SkipQuota(string userId) => throw new NotImplementedException();
     public Task<Result<Quota>> VacationWindowQuota(string userId) => throw new NotImplementedException();
@@ -75,267 +79,360 @@ public class ChallengeIntegrationTests : IAsyncLifetime
       throw new NotImplementedException();
   }
 
+  // Records what the quest asks of the proof service (the Strava tick on or off).
+  private sealed class FakeProofs : IProofService
+  {
+    public readonly Dictionary<Guid, (string Plugin, string Settings)> Bound = [];
+    public IReadOnlyList<PluginManifest> ListPlugins() => [];
+
+    public Task<Result<ProofBindingPrincipal?>> GetBinding(string userId, Guid habitId) =>
+      Task.FromResult<Result<ProofBindingPrincipal?>>(Bound.TryGetValue(habitId, out var b)
+        ? new ProofBindingPrincipal
+        {
+          Id = Guid.NewGuid(), HabitId = habitId,
+          Record = new ProofBindingRecord { PluginKey = b.Plugin, PluginVersion = 1, Settings = b.Settings },
+        }
+        : null);
+
+    public Task<Result<ProofBindingPrincipal>> Bind(string userId, Guid habitId, string pluginKey, string settings)
+    {
+      Bound[habitId] = (pluginKey, settings);
+      return Task.FromResult<Result<ProofBindingPrincipal>>(new ProofBindingPrincipal
+      {
+        Id = Guid.NewGuid(), HabitId = habitId,
+        Record = new ProofBindingRecord { PluginKey = pluginKey, PluginVersion = 1, Settings = settings },
+      });
+    }
+
+    public Task<Result<Unit?>> Unbind(string userId, Guid habitId) =>
+      Task.FromResult<Result<Unit?>>(Bound.Remove(habitId) ? new Unit() : (Unit?)null);
+  }
+
+  private sealed class FakePushSender : IPushSender
+  {
+    public readonly List<(string Token, PushMessage Message, DateTime At)> Sent = [];
+    public DateTime Clock { get; set; }
+    public bool Enabled => true;
+
+    public Task<Result<PushResult>> Send(string token, PushMessage message)
+    {
+      Sent.Add((token, message, Clock));
+      return Task.FromResult<Result<PushResult>>(PushResult.Sent);
+    }
+  }
+
   private InboxService Inbox() => new(new InboxRepository(_db, NullLogger<InboxRepository>.Instance));
 
-  private ChallengeService Challenges() => new(new ChallengeRepository(_db, NullLogger<ChallengeRepository>.Instance),
-    new CircleRepository(_db, NullLogger<CircleRepository>.Instance), new Plan(() => _slotLimit),
-    new HabitRepository(_db, NullLogger<HabitRepository>.Instance), Checks.Settle, Inbox(),
-    NullLogger<ChallengeService>.Instance);
+  private ChallengeService Quests() => new(new ChallengeRepository(_db, NullLogger<ChallengeRepository>.Instance),
+    new FriendRepository(_db, NullLogger<FriendRepository>.Instance), new Plan(_pro), _proofs, Checks.Settle, Inbox(),
+    new DeviceService(new DeviceRepository(_db, NullLogger<DeviceRepository>.Instance), _pushes,
+      NullLogger<DeviceService>.Instance), NullLogger<ChallengeService>.Instance);
 
-  private CircleService Circles() => new(new CircleRepository(_db, NullLogger<CircleRepository>.Instance),
-    new FriendRepository(_db, NullLogger<FriendRepository>.Instance), Challenges(), Inbox(),
-    NullLogger<CircleService>.Instance);
-
-  // The real check service, telling challenges about each check-in (as DI wires it).
+  // The real check service, telling quests about each check-in (as DI wires it).
   private CheckService CheckService() => new(new CheckRepository(_db, NullLogger<CheckRepository>.Instance),
     new VacationRepository(_db, NullLogger<VacationRepository>.Instance),
     Checks.FreezeCap(_db, new Checks.FreezeBase(1000)), new StakeRegistry([]), Checks.Setup(_db), Checks.Settle,
-    NullLogger<CheckService>.Instance, [Challenges()]);
+    NullLogger<CheckService>.Instance, [Quests()]);
 
-  private async Task<string> User(string name, string timezone)
+  private async Task<string> User(string name, string timezone = Sg)
   {
     _db.Users.Add(new UserData { Id = name, Username = name, Email = $"{name}@test.local" });
     _db.Configurations.Add(new ConfigurationData { UserId = name, Timezone = timezone });
+    _db.DeviceTokens.Add(new DeviceTokenData { Token = $"token-{name}", UserId = name, Platform = "ios" });
     await _db.SaveChangesAsync();
     return name;
   }
 
-  private static ChallengeHabitChoice Habit(string tz) => new() { Timezone = tz, Stake = 0 };
-
-  private static ChallengeRecord Walk(DateOnly start, int weeks = 1) =>
-    new() { Task = Walk20, DaysOfWeek = Daily, StartDate = start, Weeks = weeks };
-
-  // Mia (Singapore) owns Lunch crew; Sam (Los Angeles) joins it through Mia's invite.
-  private async Task<Guid> LunchCrew(params string[] others)
+  private static ChallengeRecord Walk(int days = 30, bool strava = false) => new()
   {
-    var circle = (await Circles().Create("mia", new CircleRecord { Name = "Lunch crew" }, [.. others], Now)).Get();
-    foreach (var o in others)
-    {
-      var invite = (await _db.CircleInvites.AsNoTracking().SingleAsync(i => i.InviteeUserId == o)).Id;
-      (await Circles().Join(o, new JoinTicket(invite, null), null, null, Now)).IsSuccess().Should().BeTrue();
-    }
+    Name = "Sunday crew", Habit = strava ? "Run" : "Walk", GoalAmount = strava ? 1 : 20,
+    GoalUnit = strava ? "km" : "min", Activity = strava ? "run" : null, DaysOfWeek = Daily, LengthDays = days,
+    AllowStrava = strava,
+  };
 
-    return circle.Id;
-  }
+  private async Task<Guid> Create(string host, ChallengeRecord? record = null, string tz = Sg) =>
+    (await Quests().Create(host, record ?? Walk(), tz, null, Now)).Get().Principal.Id;
+
+  private async Task<string> Link(string userId, Guid id, DateTime? at = null) =>
+    (await Quests().Link(userId, id, at ?? Now)).Get()!.Code;
+
+  private async Task<JoinOutcome> Join(string userId, string code, string tz = Sg, DateTime? at = null) =>
+    (await Quests().Join(userId, code, tz, null, at ?? Now)).Get();
 
   private async Task Report(string userId, Guid habitId, DateTime at) =>
     (await CheckService().Report(userId, habitId, Checks.Manual(at), at)).Get().Should().NotBeNull();
 
-  private Task<List<InboxNotificationData>> Items(string userId, string kind) =>
-    _db.InboxNotifications.AsNoTracking().Where(n => n.UserId == userId && n.Kind == kind).ToListAsync();
+  private async Task Day(DateTime at)
+  {
+    await CheckService().OpenUpcoming(at);
+    await CheckService().CloseDue(at);
+    _pushes.Clock = at;
+    await Quests().Tick(at);
+  }
+
+  private async Task<Guid> HabitOf(string userId, Guid questId) =>
+    (await _db.ChallengeParticipants.AsNoTracking().SingleAsync(p => p.UserId == userId && p.ChallengeId == questId))
+    .HabitId!.Value;
+
+  // Midnight-plus in Singapore on the given March date, as UTC.
+  private static DateTime SgAt(int day, int hour, int minute = 0) =>
+    new DateTime(2027, 3, day, hour, minute, 0, DateTimeKind.Utc).AddHours(-8);
 
   [SkippableFact]
-  public async Task TwoTimeZones_GraceDayHoldsOnce_FullDayAddsOne_SecondMissResets()
+  public async Task QuestsAreFreeAndUnlimited_AndNeverUseThePersonalHabitLimit()
   {
     Skip.If(_conn == null, SkipReason);
-    await User("mia", Sg);
-    await User("sam", La);
-    var circleId = await LunchCrew("sam");
+    await User("mia");
+    await User("sam");
 
-    // Wednesday is under 48 hours away in Singapore; Thursday works.
-    var tooSoon = await Challenges().Create("mia", circleId, Walk(Thu.AddDays(-1)), ["sam"], Habit(Sg), Now);
-    tooSoon.FailureOrDefault().Should().BeOfType<ChallengeException>()
-      .Which.EarliestStartDate.Should().Be(Thu);
-    var challenge = (await Challenges().Create("mia", circleId, Walk(Thu), ["sam"], Habit(Sg), Now)).Get();
-    challenge.Principal.JoinDeadlineUtc.Should().Be(new DateTime(2027, 3, 3, 16, 0, 0, DateTimeKind.Utc));
-    var id = challenge.Principal.Id;
-    var samJoin = (await Challenges().Join("sam", id, Habit(La), Now)).Get()!;
-    (await Challenges().Join("sam", id, Habit(La), Now)).Get()!.HabitId.Should().Be(samJoin.HabitId,
+    // Sam is on Free with a 1 habit limit, and joins 6 quests: no cap on hosting or joining.
+    for (var i = 0; i < 6; i++)
+    {
+      var id = await Create("mia");
+      (await Join("sam", await Link("mia", id))).Status.Should().Be(ParticipantStatus.Joined);
+    }
+
+    var habits = new HabitRepository(_db, NullLogger<HabitRepository>.Instance);
+    (await habits.CountHabitsForUser("sam")).Get().Should().Be(0, "quest habits never count toward HabitsMax");
+    var personal = await habits.Create("sam", new HabitVersionRecord
+    {
+      CharityId = null, Task = "Read", DaysOfWeek = Daily,
+      Stake = new NodaMoney.Money(0m, NodaMoney.Currency.FromCode("USD")), Ratio = 1m,
+      Timezone = Sg,
+    }, null, new Quota("free", EntitlementKeys.HabitsMax, 1));
+    personal.IsSuccess().Should().BeTrue("6 quests leave room for the 1 personal habit Free allows");
+    (await Quests().List("sam", Now)).Get().Should().HaveCount(6);
+  }
+
+  [SkippableFact]
+  public async Task AQuestStartsWhenTheFirstFriendJoins_AnyoneJoinsAnyDay_UpToTwenty()
+  {
+    Skip.If(_conn == null, SkipReason);
+    await User("mia");
+    await User("sam");
+    await User("jo", La);
+    var id = await Create("mia");
+
+    // Only Mia so far: waiting, no habit, nothing to check in.
+    var waiting = (await Quests().View("mia", id, Now)).Get()!;
+    (waiting.Challenge.Principal.Status, waiting.Me.HabitId, waiting.DayNumber).Should()
+      .Be((ChallengeStatus.Waiting, (Guid?)null, (int?)null));
+    (await _db.Habits.CountAsync(h => h.ChallengeId == id)).Should().Be(0);
+
+    // The host can still change the goal before the start.
+    (await Quests().Update("mia", id, Walk(days: 14))).Get()!.Principal.Record.LengthDays.Should().Be(14);
+
+    // Sam joins on Monday afternoon: it starts on Mia's today, and both get a habit from today.
+    var samJoin = await Join("sam", await Link("mia", id), at: Now.AddHours(2));
+    samJoin.Started.Should().BeTrue();
+    var started = (await Quests().View("mia", id, Now.AddHours(2))).Get()!;
+    (started.Challenge.Principal.Status, started.Challenge.Principal.StartDate, started.DayNumber)
+      .Should().Be((ChallengeStatus.Active, Mon, 1));
+    (await _db.Habits.AsNoTracking().Where(h => h.ChallengeId == id).Select(h => h.StartsOn).ToListAsync())
+      .Should().Equal(Mon, Mon);
+    (await Join("sam", await Link("mia", id), at: Now.AddHours(3))).HabitId.Should().Be(samJoin.HabitId,
       "joining twice creates no second habit");
-    var miaHabit = (await _db.ChallengeParticipants.AsNoTracking().SingleAsync(p => p.UserId == "mia")).HabitId!.Value;
-    var samHabit = samJoin.HabitId!.Value;
 
-    // Sam's phone moves to Tokyo; the challenge keeps Los Angeles.
-    await _db.Configurations.Where(c => c.UserId == "sam")
-      .ExecuteUpdateAsync(s => s.SetProperty(c => c.Timezone, "Asia/Tokyo"));
+    // Goal and length are locked now; the name is not.
+    (await Quests().Update("mia", id, Walk(days: 30))).FailureOrDefault().Should().BeOfType<ChallengeException>()
+      .Which.Error.Should().Be(ChallengeError.Locked);
+    (await Quests().Update("mia", id, Walk(days: 14) with { Name = "Lunch walkers" })).Get()!
+      .Principal.Record.Name.Should().Be("Lunch walkers");
 
-    // Joining closes at Singapore's Thursday midnight.
-    var t1 = new DateTime(2027, 3, 3, 16, 30, 0, DateTimeKind.Utc);
-    await Challenges().Tick(t1);
-    (await _db.Challenges.AsNoTracking().SingleAsync()).Status.Should().Be((int)ChallengeStatus.Active);
-    await CheckService().OpenUpcoming(t1);
-    (await _db.HabitChecks.AsNoTracking().Where(c => c.HabitId == samHabit).Select(c => c.LocalDate).ToListAsync())
-      .Should().Equal([Thu], "no check before the start date");
-    (await _db.HabitChecks.AsNoTracking().SingleAsync(c => c.HabitId == samHabit)).Timezone.Should().Be(La);
+    // Any member can share: Jo joins on day 10 through Sam's link, and starts on their own today.
+    var day10 = SgAt(10, 12);
+    var samCode = await Link("sam", id, day10);
+    (await Quests().PreviewLink(samCode, day10)).Get()!.InviterUsername.Should().Be("sam");
+    (await Join("jo", samCode, La, day10)).Status.Should().Be(ParticipantStatus.Joined);
+    var jo = await _db.ChallengeParticipants.AsNoTracking().SingleAsync(p => p.UserId == "jo");
+    (jo.StartsOn, jo.InvitedByUserId).Should().Be((new DateOnly(2027, 3, 9), "sam"));
 
-    // Thursday: Mia walks at 10:00 in Singapore. Sam's inbox updates at once; Sam forgets.
-    await Report("mia", miaHabit, new DateTime(2027, 3, 4, 2, 0, 0, DateTimeKind.Utc));
-    var item = (await Items("sam", InboxKinds.ChallengeDay)).Single();
-    (item.Title, item.Body, item.ReadAtUtc).Should().Be(("mia finished", $"{Walk20} · Your check is still open.", null));
-    (await Items("mia", InboxKinds.ChallengeDay)).Should().BeEmpty("nobody else finished for Mia to hear about");
-    await Inbox().MarkRead("sam", item.Id);
+    // Up to 20 friends.
+    for (var i = 4; i <= 20; i++) await Join(await User($"friend{i}"), samCode, Sg, day10);
+    (await _db.ChallengeParticipants.CountAsync(p => p.ChallengeId == id && p.Status == (int)ParticipantStatus.Joined))
+      .Should().Be(20);
+    (await Quests().Join(await User("friend21"), samCode, Sg, null, day10)).FailureOrDefault()
+      .Should().BeOfType<ChallengeException>().Which.Error.Should().Be(ChallengeError.QuestFull);
 
-    // Friday 09:00 UTC: Thursday has closed in Los Angeles too.
-    var t2 = new DateTime(2027, 3, 5, 9, 0, 0, DateTimeKind.Utc);
-    await CheckService().OpenUpcoming(t2);
-    await CheckService().CloseDue(t2);
-    await Challenges().Tick(t2);
-    var c = await _db.Challenges.AsNoTracking().SingleAsync();
-    (c.CurrentStreak, c.ConfirmedThrough).Should().Be((0, Thu));
-    (await _db.ChallengeDays.AsNoTracking().SingleAsync()).Result.Should().Be((int)DayResult.Held);
-    (await _db.ChallengeParticipants.AsNoTracking().SingleAsync(p => p.UserId == "sam")).GraceUsedOn.Should().Be(Thu);
-    var held = (await Items("sam", InboxKinds.ChallengeDay)).Single();
-    (held.Id, held.Title, held.ReadAtUtc).Should().Be((item.Id, "Streak held", null),
-      "one item per challenge and date, unread again");
-    (await Items("sam", InboxKinds.ChallengeGraceUsed)).Should().ContainSingle();
-    (await Items("mia", InboxKinds.ChallengeGraceUsed)).Should().BeEmpty("only the person who used it is told");
-
-    // Mia sees Sam's Thursday as protected; Sam sees his own grace day.
-    var miaThu = (await Challenges().History("mia", id, t2)).Get()!.Single(d => d.Date == Thu);
-    miaThu.Members.Single(m => m.User.UserId == "sam").Status.Should().Be("protected");
-    miaThu.MyGraceUsed.Should().BeNull();
-    var samThu = (await Challenges().History("sam", id, t2)).Get()!.Single(d => d.Date == Thu);
-    samThu.Members.Single(m => m.User.UserId == "sam").Status.Should().Be("grace_used");
-
-    // Friday: both walk. Mia first; at 02:30 in Los Angeles Sam's check is open, so Mia nudges once.
-    await Report("mia", miaHabit, new DateTime(2027, 3, 5, 10, 0, 0, DateTimeKind.Utc));
-    var nudgeAt = new DateTime(2027, 3, 5, 10, 30, 0, DateTimeKind.Utc);
-    var view = (await Challenges().View("mia", id, nudgeAt)).Get()!;
-    view.Day!.Members.Single(m => m.User.UserId == "sam").CanNudge.Should().BeTrue();
-    (await Challenges().Nudge("mia", id, "sam", nudgeAt)).Get().Should().Be(NudgeDelivery.Inbox);
-    (await Challenges().Nudge("mia", id, "sam", nudgeAt)).FailureOrDefault().Should().BeOfType<ChallengeException>()
-      .Which.Error.Should().Be(ChallengeError.AlreadyNudged);
-    var notOpen = (await Challenges().Nudge("sam", id, "mia", nudgeAt)).FailureOrDefault();
-    ((ChallengeException)notOpen).Reason.Should().Be("done", "a finished member is never nudged");
-    (await Challenges().View("mia", id, nudgeAt)).Get()!.Day!.Members.Single(m => m.User.UserId == "sam")
-      .Should().Match<MemberDay>(m => m.Nudged && !m.CanNudge);
-    (await Items("sam", InboxKinds.ChallengeDay)).Single(n => n.Data!.Contains("2027-03-05")).Title
-      .Should().Be("mia nudged you");
-    await Report("sam", samHabit, new DateTime(2027, 3, 5, 20, 0, 0, DateTimeKind.Utc));
-    (await Items("mia", InboxKinds.ChallengeDay)).Single(n => n.Data!.Contains("2027-03-05")).Title
-      .Should().Be("Everyone finished");
-
-    // Saturday: Mia walks, Sam forgets again with no grace day left. A muted Sam can't be nudged.
-    (await Challenges().Mute("sam", id, true)).Get().Should().NotBeNull();
-    var satNudge = new DateTime(2027, 3, 6, 18, 0, 0, DateTimeKind.Utc);
-    await CheckService().OpenUpcoming(satNudge);
-    ((ChallengeException)(await Challenges().Nudge("mia", id, "sam", satNudge)).FailureOrDefault()).Reason
-      .Should().Be("muted");
-    await Report("mia", miaHabit, new DateTime(2027, 3, 6, 2, 0, 0, DateTimeKind.Utc));
-
-    var t3 = new DateTime(2027, 3, 7, 9, 0, 0, DateTimeKind.Utc);
-    await CheckService().OpenUpcoming(t3);
-    await CheckService().CloseDue(t3);
-    await Challenges().Tick(t3);
-    c = await _db.Challenges.AsNoTracking().SingleAsync();
-    (c.CurrentStreak, c.BestStreak, c.ConfirmedThrough).Should().Be((0, 1, Sat));
-    (await _db.ChallengeDays.AsNoTracking().OrderBy(d => d.Date).Select(d => d.Result).ToListAsync())
-      .Should().Equal((int)DayResult.Held, (int)DayResult.EveryoneFinished, (int)DayResult.Reset);
-    var final = (await Challenges().View("mia", id, t3)).Get()!;
-    final.Challenge.Principal.Streak.Best.Should().Be(1);
-  }
-
-  // The shared task, days and locked timezone don't change, and the habit can't be turned off or
-  // deleted: leaving the challenge is the way out. The reminder and stake stay editable.
-  [SkippableFact]
-  public async Task ChallengeHabit_KeepsItsSharedParts()
-  {
-    Skip.If(_conn == null, SkipReason);
-    await User("mia", Sg);
-    await User("sam", Sg);
-    var circleId = await LunchCrew("sam");
-    await Challenges().Create("mia", circleId, Walk(Thu), ["sam"], Habit(Sg), Now);
-    var habitId = (await _db.Habits.AsNoTracking().SingleAsync(h => h.UserId == "mia")).Id;
-    var habits = new HabitService(new HabitRepository(_db, NullLogger<HabitRepository>.Instance), null!,
-      CheckService(), null!, null!, NullLogger<HabitService>.Instance);
-    var current = (await habits.GetCurrentHabitVersion("mia", habitId)).Get()!.Record;
-
-    foreach (var change in new[]
-             {
-               current with { Task = "Run" }, current with { DaysOfWeek = ["Monday"] },
-               current with { Timezone = "Asia/Tokyo" }
-             })
-      (await habits.Update("mia", habitId, change, true)).FailureOrDefault().Should()
-        .BeOfType<ChallengeException>().Which.Error.Should().Be(ChallengeError.HabitLocked);
-    (await habits.Update("mia", habitId, current, false)).FailureOrDefault().Should().BeOfType<ChallengeException>();
-    (await habits.Delete(habitId, "mia")).FailureOrDefault().Should().BeOfType<ChallengeException>();
-
-    var reminder = current with { NotificationTime = new TimeOnly(12, 0), DaysOfWeek = [.. current.DaysOfWeek.Reverse()] };
-    (await habits.Update("mia", habitId, reminder, true)).Get()!.Record.NotificationTime.Should().Be(new TimeOnly(12, 0));
+    // A link says it has expired only once it has (7 days).
+    (await Quests().PreviewLink(samCode, day10.AddDays(7).AddMinutes(-1))).Get().Should().NotBeNull();
+    (await Quests().PreviewLink(samCode, day10.AddDays(7))).FailureOrDefault().Should()
+      .BeOfType<ChallengeException>().Which.Error.Should().Be(ChallengeError.InviteExpired);
+    (await Quests().PreviewLink("nosuchcode", day10)).Get().Should().BeNull();
   }
 
   [SkippableFact]
-  public async Task Slots_AreSeparateFromHabits_AndFreeWhenACancelledChallengeEnds()
+  public async Task SharedGraceDays_LetTheGroupStreakGrow_AndNeverSayWhoMissed()
   {
     Skip.If(_conn == null, SkipReason);
-    await User("mia", Sg);
-    await User("sam", Sg);
-    await User("jo", Sg);
-    // Mia is on Free with 2 of 2 personal habits.
-    foreach (var n in new[] { 1, 2 })
+    await User("mia");
+    await User("sam");
+    await User("jo");
+    var id = await Create("mia");
+    var code = await Link("mia", id);
+    await Join("sam", code);
+    await Join("jo", code);
+    var (mia, sam, jo) = (await HabitOf("mia", id), await HabitOf("sam", id), await HabitOf("jo", id));
+
+    // Monday (everyone's first day): all walk. Tuesday: Jo forgets. Wednesday: Sam and Jo forget.
+    await Day(Now);
+    foreach (var (u, h) in new[] { ("mia", mia), ("sam", sam), ("jo", jo) }) await Report(u, h, SgAt(1, 18));
+    await Day(SgAt(2, 1));
+    foreach (var (u, h) in new[] { ("mia", mia), ("sam", sam) }) await Report(u, h, SgAt(2, 18));
+    await Day(SgAt(3, 1));
+    await Report("mia", mia, SgAt(3, 18));
+    await Day(SgAt(4, 3));
+
+    // 3 friends share 3 grace days this week: Tuesday takes 1, Wednesday 2, and the streak grows.
+    var days = await _db.ChallengeDays.AsNoTracking().OrderBy(d => d.Date).ToListAsync();
+    days.Select(d => ((DayResult)d.Result, d.StreakAfter, d.GraceUsed)).Should().Equal(
+      (DayResult.EveryoneFinished, 1, 0), (DayResult.Covered, 2, 1), (DayResult.Covered, 3, 2));
+    var view = (await Quests().View("sam", id, SgAt(4, 9))).Get()!;
+    (view.Challenge.Principal.Streak.Current, view.Grace).Should().Be((3, new GraceWeek(0, 3)));
+
+    // Thursday: Jo forgets again with no grace day left: the streak starts again.
+    foreach (var (u, h) in new[] { ("mia", mia), ("sam", sam) }) await Report(u, h, SgAt(4, 18));
+    await Day(SgAt(5, 3));
+    var c = await _db.Challenges.AsNoTracking().SingleAsync(x => x.Id == id);
+    (c.CurrentStreak, c.BestStreak).Should().Be((0, 3));
+
+    // Friends see Done or Not yet, and the inbox never names who missed.
+    var thursday = (await Quests().View("mia", id, SgAt(4, 20))).Get()!.Today!;
+    thursday.Members.Single(m => m.User.UserId == "jo").Status.Should().Be("not_yet");
+    var texts = await _db.InboxNotifications.AsNoTracking().Where(n => n.Kind == InboxKinds.ChallengeDay)
+      .Select(n => n.Title + " " + n.Body).ToListAsync();
+    texts.Should().NotBeEmpty().And.NotContain(t => t.Contains("miss", StringComparison.OrdinalIgnoreCase));
+    texts.Should().Contain("Streak starts again Sunday crew");
+  }
+
+  [SkippableFact]
+  public async Task ARestingFriend_StopsCounting_AfterThreeMisses()
+  {
+    Skip.If(_conn == null, SkipReason);
+    await User("mia");
+    await User("jo");
+    var id = await Create("mia");
+    await Join("jo", await Link("mia", id));
+    var mia = await HabitOf("mia", id);
+
+    // Jo walks on Monday, then is away. Tue and Wed take the 2 grace days, Thu resets, and from
+    // Friday Jo rests: Mia alone grows the streak again.
+    await Day(Now);
+    await Report("mia", mia, SgAt(1, 18));
+    await Report("jo", await HabitOf("jo", id), SgAt(1, 19));
+    for (var d = 2; d <= 6; d++)
     {
-      var h = new HabitData { UserId = "mia", Version = 1, Enabled = true };
-      _db.Habits.Add(h);
-      _db.HabitVersions.Add(new HabitVersionData
-      {
-        HabitId = h.Id, CharityId = null, Version = 1, Task = $"Habit {n}", DaysOfWeek = Daily, Timezone = Sg,
-        StakeCents = 0, StakeCurrency = "USD", RatioBasisPoints = 10000
-      });
+      await Day(SgAt(d, 1));
+      await Report("mia", mia, SgAt(d, 18));
     }
 
-    await _db.SaveChangesAsync();
-    var circleId = await LunchCrew("sam", "jo");
-
-    var first = await Challenges().Create("mia", circleId, Walk(Thu), ["sam"], Habit(Sg), Now);
-    first.IsSuccess().Should().BeTrue("a Free user at 2 of 2 personal habits can still host");
-    var second = await Challenges().Create("mia", circleId, Walk(Thu.AddDays(7)), ["jo"], Habit(Sg), Now);
-    second.IsSuccess().Should().BeTrue();
-    var full = (await Challenges().Create("mia", circleId, Walk(Thu, 4), ["jo"], Habit(Sg), Now)).FailureOrDefault();
-    full.Should().BeOfType<ChallengeException>().Which.Slots.Should()
-      .Be(new ChallengeSlots("free", 2, 2, Thu.AddDays(7)));
-
-    (await new HabitRepository(_db, NullLogger<HabitRepository>.Instance).CountHabitsForUser("mia")).Get()
-      .Should().Be(2, "challenge habits never count toward HabitsMax");
-    (await Challenges().PersonalHabits("mia")).Get().Should().Be(new PersonalHabits(2, 2));
-
-    // Nobody joins the first challenge: at its deadline it is cancelled and Mia's slot frees.
-    await Challenges().Tick(first.Get().Principal.JoinDeadlineUtc.AddMinutes(1));
-    (await _db.Challenges.AsNoTracking().SingleAsync(x => x.Id == first.Get().Principal.Id)).Status
-      .Should().Be((int)ChallengeStatus.Cancelled);
-    (await _db.Habits.AsNoTracking().SingleAsync(h => h.ChallengeId == first.Get().Principal.Id)).DeletedAt
-      .Should().NotBeNull();
-    (await Challenges().Slots("mia")).Get().Used.Should().Be(1);
-    (await Items("sam", InboxKinds.ChallengeCancelled)).Should().ContainSingle().Which.Title.Should().Be("We needed 2 people");
-    (await _db.CircleMembers.CountAsync(m => m.CircleId == circleId)).Should().Be(3, "everyone keeps the circle");
-
-    // Mia cancels the second one herself: Jo hears who cancelled, Mia gets no new item, the slot frees.
-    (await Challenges().Cancel("mia", second.Get().Principal.Id, Now)).Get().Should().NotBeNull();
-    (await Items("jo", InboxKinds.ChallengeCancelled)).Should().ContainSingle().Which.Title
-      .Should().Be("mia cancelled the challenge");
-    (await Items("mia", InboxKinds.ChallengeCancelled)).Should().ContainSingle("only the automatic cancel tells the host")
-      .Which.Title.Should().Be("We needed 2 people");
-    (await Challenges().Slots("mia")).Get().Used.Should().Be(0);
+    await Day(SgAt(7, 3));
+    var days = await _db.ChallengeDays.AsNoTracking().OrderBy(d => d.Date).Select(d => d.StreakAfter).ToListAsync();
+    days.Should().Equal(1, 2, 3, 0, 1, 2);
+    (await Quests().View("mia", id, SgAt(7, 9))).Get()!.Today!.Members.Single(m => m.User.UserId == "jo").Status
+      .Should().Be("resting");
   }
 
   [SkippableFact]
-  public async Task OwnerLink_HoldsTenPeople_AndAResetStopsTheOldCode()
+  public async Task Pushes_NeverBeforeEight_AtMostThreeBuzzesADay_TwoHoursApart()
   {
     Skip.If(_conn == null, SkipReason);
-    await User("mia", Sg);
-    var circleId = await LunchCrew();
-    var link = (await Circles().GetLink("mia", circleId, null, Now)).Get();
-    (await Circles().GetLink("mia", circleId, null, Now)).Get().Code.Should().Be(link.Code, "one live link");
-    (await Circles().PreviewLink(link.Code.ToUpperInvariant(), Now)).Get()!.CircleName.Should().Be("Lunch crew");
+    foreach (var u in new[] { "mia", "sam", "jo", "ana" }) await User(u);
+    var id = await Create("mia");
+    var code = await Link("mia", id);
+    foreach (var u in new[] { "sam", "jo", "ana" }) await Join(u, code);
+    var habits = new Dictionary<string, Guid>();
+    foreach (var u in new[] { "mia", "sam", "jo", "ana" }) habits[u] = await HabitOf(u, id);
+    await Day(SgAt(2, 0, 5));
+    _pushes.Sent.Clear();
 
-    for (var i = 1; i <= 9; i++)
-    {
-      var u = await User($"p{i}", Sg);
-      (await Circles().Join(u, new JoinTicket(null, link.Code), null, null, Now)).IsSuccess().Should().BeTrue();
-    }
+    // Tuesday 6:30 am: Mia and Sam finish. Ana hears nothing until 8 am, then one push for both.
+    await Report("mia", habits["mia"], SgAt(2, 6, 30));
+    await Report("sam", habits["sam"], SgAt(2, 6, 40));
+    await Day(SgAt(2, 7, 50));
+    _pushes.Sent.Where(p => p.Token == "token-ana").Should().BeEmpty("nothing before 8 am");
+    await Day(SgAt(2, 8));
+    var first = _pushes.Sent.Where(p => p.Token == "token-ana").Should().ContainSingle().Subject.Message;
+    (first.Title, first.Body, first.Silent).Should().Be(("2/4 done", "mia and sam", false));
+    first.Data["kind"].Should().Be("quest_finished");
 
-    var late = await User("p10", Sg);
-    (await Circles().Join(late, new JoinTicket(null, link.Code), null, null, Now)).FailureOrDefault()
-      .Should().BeOfType<ChallengeException>().Which.Error.Should().Be(ChallengeError.CircleFull);
-    (await Circles().Join("p1", new JoinTicket(null, link.Code), null, null, Now)).IsSuccess()
-      .Should().BeTrue("a member opening the link again changes nothing");
+    // 9:00: Mia nudges Ana. Under 2 hours since 8:00, so it waits until 10:00.
+    (await Quests().Nudge("mia", id, "ana", SgAt(2, 9))).Get().Should().Be(NudgeDelivery.Held);
+    await Day(SgAt(2, 9, 30));
+    _pushes.Sent.Count(p => p.Token == "token-ana").Should().Be(1);
+    await Day(SgAt(2, 10));
+    var nudge = _pushes.Sent.Where(p => p.Token == "token-ana").Last().Message;
+    (nudge.Title, nudge.Body, nudge.Silent).Should().Be(("mia nudged you", "Walk today?", false));
+    (await Quests().Nudge("sam", id, "ana", SgAt(2, 10))).FailureOrDefault().Should()
+      .BeOfType<ChallengeException>().Which.Error.Should().Be(ChallengeError.AlreadyNudged);
 
-    var reset = (await Circles().ResetLink("mia", circleId, null, Now)).Get();
-    reset.Code.Should().NotBe(link.Code);
-    (await Circles().Preview(late, new JoinTicket(null, link.Code), Now)).FailureOrDefault()
-      .Should().BeOfType<ChallengeException>().Which.Error.Should().Be(ChallengeError.InviteLinkRevoked);
-    (await Circles().PreviewLink(link.Code, Now)).Get().Should().BeNull();
-    (await Circles().PreviewLink(reset.Code, Now.AddDays(8))).Get().Should().BeNull("links expire after 7 days");
-    (await Circles().Join("p2", new JoinTicket(null, reset.Code), null, null, Now.AddDays(8))).FailureOrDefault()
-      .Should().BeOfType<ChallengeException>().Which.Error.Should().Be(ChallengeError.InviteExpired);
+    // 12:30: Jo finishes, so Ana is the last one: a third buzz. 20:30: still open arrives silently.
+    await Report("jo", habits["jo"], SgAt(2, 12, 30));
+    await Day(SgAt(2, 12, 33));
+    var last = _pushes.Sent.Where(p => p.Token == "token-ana").Last().Message;
+    (last.Title, last.Body, last.Silent).Should().Be(("Sunday crew", "Everyone else is done", false));
+    await Day(SgAt(2, 20, 30));
+    var evening = _pushes.Sent.Where(p => p.Token == "token-ana").Last().Message;
+    (evening.Title, evening.Body, evening.Silent).Should().Be(("Sunday crew needs you", "Still open today", true));
+
+    var ana = _pushes.Sent.Where(p => p.Token == "token-ana").ToList();
+    ana.Count(p => !p.Message.Silent).Should().Be(3);
+    ana.Should().OnlyContain(p => ChallengeTexts.Words(p.Message.Title) + ChallengeTexts.Words(p.Message.Body) <= 8);
+    // Mia was done first: nobody's finish pushed her.
+    _pushes.Sent.Where(p => p.Token == "token-mia" && p.Message.Data["kind"] is "quest_finished" or "quest_last_one")
+      .Should().BeEmpty();
+
+    // A muted quest stays in the inbox but never pushes.
+    (await Quests().UpdateMe("ana", id, true, null, false, null)).Get().Should().NotBeNull();
+    await Day(SgAt(3, 21));
+    _pushes.Sent.Where(p => p.Token == "token-ana" && p.At > SgAt(3, 0)).Should().BeEmpty();
+  }
+
+  [SkippableFact]
+  public async Task StravaConsent_IsPerQuest_AndFriendsOnlyEverSeeDone()
+  {
+    Skip.If(_conn == null, SkipReason);
+    await User("mia"); // Free host
+    await User("sam");
+    await User("jo");
+    _pro.Add("sam");
+
+    // A Free host may allow Strava: Run 1 km.
+    var id = await Create("mia", Walk(strava: true));
+    var code = await Link("mia", id);
+    await Join("sam", code);
+    await Join("jo", code);
+    var samHabit = await HabitOf("sam", id);
+
+    // Sam (Pro) shares the done tick: Strava proves the habit only for a run of 1 km or more.
+    (await Quests().UpdateMe("sam", id, null, null, false, true)).Get().Should().NotBeNull();
+    var (plugin, settings) = _proofs.Bound[samHabit];
+    plugin.Should().Be("strava");
+    var parsed = JsonDocument.Parse(settings).RootElement;
+    parsed.GetProperty("minDistanceM").GetDouble().Should().Be(1000);
+    parsed.GetProperty("sportTypes").EnumerateArray().Select(e => e.GetString()).Should().Contain("Run");
+
+    // Jo (Free) checks in by hand: Strava is refused for the plan, not the quest.
+    (await Quests().UpdateMe("jo", id, null, null, false, true)).FailureOrDefault().Should()
+      .BeOfType<ChallengeException>().Which.Reason.Should().Be("plan");
+
+    // What Mia's app gets about Sam: Done or Not yet, never Strava, distance or Sam's consent.
+    await Day(Now);
+    var forMia = (await Quests().View("mia", id, Now)).Get()!.ToRes();
+    var aboutFriends = JsonSerializer.Serialize(forMia.Today!.Members) + JsonSerializer.Serialize(forMia.Members);
+    aboutFriends.Should().NotContainAny("Strava", "Distance", "ShareDone", "Pace");
+    forMia.Today.Members.Select(m => m.Status).Should().OnlyContain(st => st == "done" || st == "not_yet");
+    forMia.Me.ShareDone.Should().BeNull("Mia's own consent; Sam's is never sent to her");
+
+    // Sam changes their mind in quest settings: back to check in, from the next run.
+    (await Quests().UpdateMe("sam", id, null, null, false, false)).Get().Should().NotBeNull();
+    _proofs.Bound.Should().NotContainKey(samHabit);
+    (await _db.ChallengeParticipants.AsNoTracking().SingleAsync(p => p.UserId == "sam")).ShareDone.Should().BeFalse();
+
+    // A quest without Strava refuses the tick for everyone.
+    var plain = await Create("mia");
+    await Join("sam", await Link("mia", plain));
+    (await Quests().UpdateMe("sam", plain, null, null, false, true)).FailureOrDefault().Should()
+      .BeOfType<ChallengeException>().Which.Reason.Should().Be("quest");
   }
 }

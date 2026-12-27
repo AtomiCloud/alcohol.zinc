@@ -17,9 +17,9 @@ namespace Domain.Habit
         // On the habit, not the version, so an edit keeps it and past days show it. Null: none chosen yet.
         public string? PictureKey { get; init; }
 
-        // A challenge habit: checks only from StartsOn to EndsOn, in its own (locked) timezone. It uses a
-        // challenge slot, never counts toward HabitsMax and is never paused by a plan drop. Set by the
-        // challenge repository; null for personal habits.
+        // A quest (challenge) habit: checks only from StartsOn to EndsOn, in its own (locked) timezone.
+        // Quests are free and unlimited: it never counts toward HabitsMax and is never paused by a plan
+        // drop. Set by the challenge repository; null for personal habits.
         public Guid? ChallengeId { get; init; }
         public DateOnly? StartsOn { get; init; }
         public DateOnly? EndsOn { get; init; }

@@ -26,7 +26,7 @@ public static class CheckWindow
     return (opens, due);
   }
 
-  private static DateTime ToUtc(DateTime local, TimeZoneInfo tz)
+  public static DateTime ToUtc(DateTime local, TimeZoneInfo tz)
   {
     // Local times inside a DST gap don't exist; move forward to the first valid time.
     var l = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);

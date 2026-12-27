@@ -49,8 +49,8 @@ namespace App.Modules.Habit.Data
         {
             try
             {
-                // Paused habits don't count: they make room for the plan's limit. Challenge habits use
-                // challenge slots instead.
+                // Paused habits don't count: they make room for the plan's limit. Quest (challenge)
+                // habits never count: quests are free and unlimited.
                 var count = await db.Habits.AsNoTracking()
                     .Where(x => x.UserId == userId && x.DeletedAt == null && !x.Paused && x.ChallengeId == null)
                     .CountAsync();

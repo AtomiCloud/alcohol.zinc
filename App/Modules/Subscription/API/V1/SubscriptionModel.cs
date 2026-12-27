@@ -105,7 +105,6 @@ public record PlanRes(
   int VacationMaxDays, // longest single vacation in days, both ends included
   string? FreezePolicy, // "starter-weekly-v1" once active (freezeBase is then the 0/3/5 hard cap); null before
   List<string> Features, // gated proofs and stakes the plan runs: "proof.strava", "stake.money", "stake.friends"
-  int ChallengesMax = 0,  // challenges at once, separate from habits (free 2, pro 10, ultimate 50)
   string? StoreProductId = null,  // Apple and Google product (pro_monthly); null for free
   string? StoreBasePlanId = null  // Google base plan (monthly)
 );

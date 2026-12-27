@@ -1,79 +1,53 @@
-using App.Error.V1;
 using App.Modules.Check.Data;
 using App.Modules.Habit.Data;
 using App.Modules.HabitVersion.Data;
+using App.Modules.Proof.Data;
 using App.Modules.Routine.Data;
 using App.StartUp.Database;
 using CSharp_Result;
 using Domain.Challenge;
 using Domain.Check;
-using Domain.Circle;
-using Domain.Entitlement;
 using Domain.Exceptions;
 using Domain.Habit;
 using Domain.Routine;
 using EntityFramework.Exceptions.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using NodaMoney;
 
 namespace App.Modules.Challenge.Data;
 
 public class ChallengeRepository(MainDbContext db, ILogger<ChallengeRepository> logger) : IChallengeRepository
 {
-  private static readonly int[] Holding =
-    [(int)ParticipantStatus.Joined, (int)ParticipantStatus.Left, (int)ParticipantStatus.Removed];
+  public static readonly TimeSpan PushRetention = TimeSpan.FromDays(30);
 
   private IQueryable<ChallengeData> Full() => db.Challenges.AsNoTracking()
-    .Include(c => c.Circle).Include(c => c.Host).Include(c => c.Participants).ThenInclude(p => p.User);
+    .Include(c => c.Host).Include(c => c.Participants).ThenInclude(p => p.User);
 
-  public async Task<Result<ChallengePrincipal>> Create(CreateChallengeCommand command)
+  public async Task<Result<ChallengePrincipal>> Create(string hostUserId, ChallengeRecord record, string hostTimezone,
+    DateTime nowUtc)
   {
     await using var tx = await db.Database.BeginTransactionAsync();
     try
     {
-      await db.Database.LockUser(command.HostUserId);
-      if (await CountSlots(db, command.HostUserId) >= command.Slots.Limit)
-      {
-        await tx.RollbackAsync();
-        return new ChallengeException(ChallengeError.SlotsFull);
-      }
-
-      var data = command.Record.ToData(command.CircleId, command.HostUserId, command.JoinDeadlineUtc);
+      var now = DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc);
+      var data = record.ToData(hostUserId);
+      data.CreatedAtUtc = now;
       db.Challenges.Add(data);
       await db.SaveChangesAsync();
-      var habit = await AddHabit(db, command.HostUserId, data, command.HostHabit);
-      if (habit.IsFailure())
-      {
-        await tx.RollbackAsync();
-        db.ChangeTracker.Clear();
-        return habit.FailureOrDefault();
-      }
-
-      var now = DateTime.UtcNow;
       db.ChallengeParticipants.Add(new ChallengeParticipantData
       {
-        ChallengeId = data.Id, UserId = command.HostUserId, Status = (int)ParticipantStatus.Joined,
-        HabitId = habit.Get(), Timezone = command.HostHabit.Timezone, JoinedAtUtc = now, InvitedAtUtc = now,
+        ChallengeId = data.Id, UserId = hostUserId, Status = (int)ParticipantStatus.Joined, Timezone = hostTimezone,
+        JoinedAtUtc = now,
       });
-      foreach (var u in command.TeamUserIds.Distinct().Where(u => u != command.HostUserId))
-        db.ChallengeParticipants.Add(new ChallengeParticipantData
-        {
-          ChallengeId = data.Id, UserId = u, Status = (int)ParticipantStatus.Invited,
-        });
       await db.SaveChangesAsync();
       await tx.CommitAsync();
       db.ChangeTracker.Clear();
       return data.ToPrincipal();
     }
-    catch (Exception e) when (UserLock.IsLockTimeout(e))
-    {
-      await tx.RollbackAsync();
-      db.ChangeTracker.Clear();
-      return new UserBusyException(command.HostUserId);
-    }
     catch (Exception e)
     {
-      logger.LogError(e, "Create challenge failed for HostUserId={UserId}", command.HostUserId);
+      logger.LogError(e, "Create quest failed for HostUserId={UserId}", hostUserId);
       await tx.RollbackAsync();
       db.ChangeTracker.Clear();
       throw;
@@ -84,12 +58,12 @@ public class ChallengeRepository(MainDbContext db, ILogger<ChallengeRepository> 
   {
     try
     {
-      var data = await Full().FirstOrDefaultAsync(c => c.Id == id);
+      var data = await Full().AsSplitQuery().FirstOrDefaultAsync(c => c.Id == id);
       return data?.ToDomain();
     }
     catch (Exception e)
     {
-      logger.LogError(e, "Get challenge failed for Id={Id}", id);
+      logger.LogError(e, "Get quest failed for Id={Id}", id);
       throw;
     }
   }
@@ -98,176 +72,287 @@ public class ChallengeRepository(MainDbContext db, ILogger<ChallengeRepository> 
   {
     try
     {
-      var query = Full().Where(c => db.CircleMembers.Any(m => m.CircleId == c.CircleId && m.UserId == search.UserId)
-                                    || c.Participants.Any(p => p.UserId == search.UserId));
-      if (search.CircleId is { } circleId) query = query.Where(c => c.CircleId == circleId);
-      var data = await query.OrderByDescending(c => c.StartDate).ThenBy(c => c.Id)
+      int[] showing = [(int)ParticipantStatus.Joined, (int)ParticipantStatus.Asked];
+      var data = await Full()
+        .Where(c => c.Status != (int)ChallengeStatus.Cancelled && c.NextId == null &&
+                    c.Participants.Any(p => p.UserId == search.UserId && showing.Contains(p.Status)))
+        .OrderByDescending(c => c.CreatedAtUtc).ThenBy(c => c.Id)
         .Skip(search.Skip).Take(search.Limit).AsSplitQuery().ToListAsync();
       return data.Select(c => c.ToDomain()).ToList();
     }
     catch (Exception e)
     {
-      logger.LogError(e, "Search challenges failed for UserId={UserId}", search.UserId);
+      logger.LogError(e, "Search quests failed for UserId={UserId}", search.UserId);
       throw;
     }
   }
 
-  public async Task<Result<List<string>>> AddInvited(Guid challengeId, List<string> userIds)
+  public async Task<Result<bool>> UpdateRecord(Guid id, ChallengeRecord record)
   {
     try
     {
-      var existing = await db.ChallengeParticipants.AsNoTracking()
-        .Where(p => p.ChallengeId == challengeId && userIds.Contains(p.UserId)).Select(p => p.UserId).ToListAsync();
-      var added = userIds.Distinct().Except(existing).ToList();
-      foreach (var u in added)
-        db.ChallengeParticipants.Add(new ChallengeParticipantData
-        {
-          ChallengeId = challengeId, UserId = u, Status = (int)ParticipantStatus.Invited,
-        });
+      var data = await db.Challenges.FirstOrDefaultAsync(c => c.Id == id);
+      if (data == null) return false;
+      data.ToData(record);
       await db.SaveChangesAsync();
-      db.ChangeTracker.Clear();
-      return added;
-    }
-    catch (UniqueConstraintException)
-    {
-      // A racing invite added the same person: they are invited either way.
-      db.ChangeTracker.Clear();
-      return new List<string>();
-    }
-    catch (Exception e)
-    {
-      logger.LogError(e, "AddInvited failed for ChallengeId={ChallengeId}", challengeId);
-      db.ChangeTracker.Clear();
-      throw;
-    }
-  }
-
-  public async Task<Result<bool>> SetStatus(Guid challengeId, string userId, ParticipantStatus from,
-    ParticipantStatus to)
-  {
-    try
-    {
-      return await db.ChallengeParticipants
-        .Where(p => p.ChallengeId == challengeId && p.UserId == userId && p.Status == (int)from)
-        .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, (int)to)) > 0;
-    }
-    catch (Exception e)
-    {
-      logger.LogError(e, "SetStatus failed for ChallengeId={ChallengeId} UserId={UserId}", challengeId, userId);
-      throw;
-    }
-  }
-
-  public async Task<Result<bool>> SetMuted(Guid challengeId, string userId, bool muted)
-  {
-    try
-    {
-      return await db.ChallengeParticipants
-        .Where(p => p.ChallengeId == challengeId && p.UserId == userId && p.Status == (int)ParticipantStatus.Joined)
-        .ExecuteUpdateAsync(s => s.SetProperty(p => p.Muted, muted)) > 0;
-    }
-    catch (Exception e)
-    {
-      logger.LogError(e, "SetMuted failed for ChallengeId={ChallengeId} UserId={UserId}", challengeId, userId);
-      throw;
-    }
-  }
-
-  public async Task<Result<bool>> Withdraw(Guid challengeId, string userId)
-  {
-    await using var tx = await db.Database.BeginTransactionAsync();
-    try
-    {
-      var now = DateTime.UtcNow;
-      var p = await db.ChallengeParticipants.FirstOrDefaultAsync(x =>
-        x.ChallengeId == challengeId && x.UserId == userId && x.Status == (int)ParticipantStatus.Joined);
-      if (p == null)
-      {
-        await tx.RollbackAsync();
-        return false;
-      }
-
-      p.Status = (int)ParticipantStatus.Withdrawn;
-      p.SlotReleasedAtUtc = now;
-      await db.SaveChangesAsync();
-      if (p.HabitId is { } habitId) await DeleteHabits(db, [habitId], now);
-      await tx.CommitAsync();
       db.ChangeTracker.Clear();
       return true;
     }
     catch (Exception e)
     {
-      logger.LogError(e, "Withdraw failed for ChallengeId={ChallengeId} UserId={UserId}", challengeId, userId);
+      logger.LogError(e, "Update quest failed for Id={Id}", id);
+      db.ChangeTracker.Clear();
+      throw;
+    }
+  }
+
+  public async Task<Result<JoinOutcome>> Join(JoinCommand command)
+  {
+    await using var tx = await db.Database.BeginTransactionAsync();
+    try
+    {
+      var now = DateTime.SpecifyKind(command.NowUtc, DateTimeKind.Utc);
+      await Lock(command.ChallengeId);
+      var c = await db.Challenges.Include(x => x.Participants).FirstOrDefaultAsync(x => x.Id == command.ChallengeId);
+      if (c == null)
+        return await Fail(tx, new NotFoundException("Quest not found", typeof(ChallengePrincipal),
+          command.ChallengeId.ToString()));
+      var p = c.Participants.FirstOrDefault(x => x.UserId == command.UserId);
+      if (p is { Status: (int)ParticipantStatus.Joined })
+      {
+        // A retry: the same result, no second habit.
+        await tx.RollbackAsync();
+        db.ChangeTracker.Clear();
+        return new JoinOutcome(c.Id, ParticipantStatus.Joined, p.HabitId, false);
+      }
+
+      if (command.RequireAsked && p?.Status != (int)ParticipantStatus.Asked)
+        return await Fail(tx, new NotFoundException("Request not found", typeof(ChallengePrincipal), command.UserId));
+      if (c.Status is (int)ChallengeStatus.Ended or (int)ChallengeStatus.Cancelled)
+        return await Fail(tx, new ChallengeException(ChallengeError.JoinClosed));
+      if (c.Participants.Count(x => x.Status == (int)ParticipantStatus.Joined) >= ChallengeRules.MaxMembers)
+        return await Fail(tx, new ChallengeException(ChallengeError.QuestFull));
+
+      if (p == null)
+      {
+        p = new ChallengeParticipantData
+        {
+          ChallengeId = c.Id, UserId = command.UserId, Timezone = command.Timezone,
+        };
+        db.ChallengeParticipants.Add(p);
+      }
+
+      p.Timezone = command.Timezone;
+      p.InvitedByUserId = command.InvitedByUserId ?? p.InvitedByUserId;
+      p.ShareDone = command.ShareDone ?? p.ShareDone;
+      p.JoinedAtUtc = now;
+      p.LeftOn = null;
+      if (command.Ask)
+      {
+        p.Status = (int)ParticipantStatus.Asked;
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        db.ChangeTracker.Clear();
+        return new JoinOutcome(c.Id, ParticipantStatus.Asked, null, false);
+      }
+
+      var started = false;
+      if (c.Status == (int)ChallengeStatus.Waiting && command.UserId != c.HostUserId)
+      {
+        // The first friend starts the quest on the host's today; goal and length lock now.
+        var host = c.Participants.First(x => x.UserId == c.HostUserId);
+        c.StartDate = CheckWindow.LocalDate(now, CheckWindow.Resolve(host.Timezone));
+        c.Status = (int)ChallengeStatus.Active;
+        host.StartsOn = c.StartDate;
+        host.HabitId = await AddHabit(c, host.UserId, host.Timezone, c.StartDate.Value);
+        started = true;
+      }
+
+      var start = c.StartDate!.Value;
+      var today = CheckWindow.LocalDate(now, CheckWindow.Resolve(command.Timezone));
+      var startsOn = today > start ? today : start;
+      if (startsOn > start.AddDays(c.LengthDays - 1))
+        return await Fail(tx, new ChallengeException(ChallengeError.JoinClosed));
+      p.Status = (int)ParticipantStatus.Joined;
+      p.StartsOn = startsOn;
+      p.HabitId = await AddHabit(c, command.UserId, command.Timezone, startsOn);
+      await db.SaveChangesAsync();
+      await tx.CommitAsync();
+      db.ChangeTracker.Clear();
+      return new JoinOutcome(c.Id, ParticipantStatus.Joined, p.HabitId, started);
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "Join quest failed for UserId={UserId} ChallengeId={ChallengeId}", command.UserId,
+        command.ChallengeId);
       await tx.RollbackAsync();
       db.ChangeTracker.Clear();
       throw;
     }
   }
 
-  public async Task<Result<bool>> Cancel(Guid challengeId, DateTime nowUtc)
+  public async Task<Result<bool>> Decline(Guid challengeId, string userId)
+  {
+    try
+    {
+      return await db.ChallengeParticipants
+        .Where(p => p.ChallengeId == challengeId && p.UserId == userId && p.Status == (int)ParticipantStatus.Asked)
+        .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, (int)ParticipantStatus.Declined)) > 0;
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "Decline failed for ChallengeId={ChallengeId}", challengeId);
+      throw;
+    }
+  }
+
+  public async Task<Result<bool>> UpdateMember(Guid challengeId, string userId, ChallengeParticipantRecord record)
+  {
+    try
+    {
+      var p = await db.ChallengeParticipants.FirstOrDefaultAsync(x =>
+        x.ChallengeId == challengeId && x.UserId == userId && x.Status == (int)ParticipantStatus.Joined);
+      if (p == null) return false;
+      p.ToData(record);
+      await db.SaveChangesAsync();
+      db.ChangeTracker.Clear();
+      return true;
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "UpdateMember failed for ChallengeId={ChallengeId}", challengeId);
+      db.ChangeTracker.Clear();
+      throw;
+    }
+  }
+
+  public async Task<Result<bool>> Leave(Guid challengeId, string userId, DateTime nowUtc)
   {
     await using var tx = await db.Database.BeginTransactionAsync();
     try
     {
       var now = DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc);
-      var changed = await db.Challenges
-        .Where(c => c.Id == challengeId &&
-                    (c.Status == (int)ChallengeStatus.Upcoming || c.Status == (int)ChallengeStatus.Active))
-        .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, (int)ChallengeStatus.Cancelled));
-      if (changed == 0)
+      await Lock(challengeId);
+      var c = await db.Challenges.Include(x => x.Participants).FirstOrDefaultAsync(x => x.Id == challengeId);
+      var p = c?.Participants.FirstOrDefault(x => x.UserId == userId && x.Status == (int)ParticipantStatus.Joined);
+      if (c == null || p == null)
       {
         await tx.RollbackAsync();
+        db.ChangeTracker.Clear();
         return false;
       }
 
-      var habits = await db.ChallengeParticipants.Where(p => p.ChallengeId == challengeId && p.HabitId != null)
-        .Select(p => p.HabitId!.Value).ToListAsync();
-      await db.ChallengeParticipants.Where(p => p.ChallengeId == challengeId && p.SlotReleasedAtUtc == null)
-        .ExecuteUpdateAsync(s => s.SetProperty(p => p.SlotReleasedAtUtc, now));
-      await db.CircleInvites
-        .Where(i => i.ChallengeId == challengeId && i.Status == (int)CircleInviteStatus.Pending)
-        .ExecuteUpdateAsync(s => s.SetProperty(i => i.ChallengeId, (Guid?)null));
-      await DeleteHabits(db, habits, now);
+      p.Status = (int)ParticipantStatus.Left;
+      p.LeftOn = CheckWindow.LocalDate(now, CheckWindow.Resolve(p.Timezone));
+      var rest = c.Participants.Where(x => x.Status == (int)ParticipantStatus.Joined).OrderBy(x => x.JoinedAtUtc).ToList();
+      if (rest.Count == 0)
+        c.Status = c.Status == (int)ChallengeStatus.Waiting ? (int)ChallengeStatus.Cancelled : (int)ChallengeStatus.Ended;
+      else if (c.HostUserId == userId) c.HostUserId = rest[0].UserId;
+      await db.SaveChangesAsync();
+      if (p.HabitId is { } habitId) await DeleteHabits([habitId], now);
       await tx.CommitAsync();
+      db.ChangeTracker.Clear();
       return true;
     }
     catch (Exception e)
     {
-      logger.LogError(e, "Cancel failed for ChallengeId={ChallengeId}", challengeId);
+      logger.LogError(e, "Leave failed for ChallengeId={ChallengeId}", challengeId);
       await tx.RollbackAsync();
+      db.ChangeTracker.Clear();
       throw;
     }
   }
 
-  public async Task<Result<bool>> Activate(Guid challengeId)
+  public async Task<Result<bool>> Cancel(Guid challengeId)
   {
     try
     {
       return await db.Challenges
-        .Where(c => c.Id == challengeId && c.Status == (int)ChallengeStatus.Upcoming)
-        .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, (int)ChallengeStatus.Active)) > 0;
+        .Where(c => c.Id == challengeId && c.Status == (int)ChallengeStatus.Waiting)
+        .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, (int)ChallengeStatus.Cancelled)) > 0;
     }
     catch (Exception e)
     {
-      logger.LogError(e, "Activate failed for ChallengeId={ChallengeId}", challengeId);
+      logger.LogError(e, "Cancel failed for ChallengeId={ChallengeId}", challengeId);
       throw;
     }
   }
 
-  public async Task<Result<List<Domain.Challenge.Challenge>>> ListDue(DateTime nowUtc)
+  public async Task<Result<Guid>> GoAgain(Guid fromId, DateOnly start, DateTime nowUtc)
   {
+    await using var tx = await db.Database.BeginTransactionAsync();
     try
     {
       var now = DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc);
+      await Lock(fromId);
+      var from = await db.Challenges.Include(x => x.Participants).FirstAsync(x => x.Id == fromId);
+      if (from.NextId is { } existing)
+      {
+        await tx.RollbackAsync();
+        db.ChangeTracker.Clear();
+        return existing;
+      }
+
+      var members = from.Participants.Where(x => x.Status == (int)ParticipantStatus.Joined).OrderBy(x => x.JoinedAtUtc)
+        .ToList();
+      var next = from.ToRecord().ToData(members.Any(m => m.UserId == from.HostUserId)
+        ? from.HostUserId
+        : members[0].UserId);
+      next.Status = (int)ChallengeStatus.Active;
+      next.StartDate = start;
+      next.CurrentStreak = from.CurrentStreak;
+      next.BestStreak = from.BestStreak;
+      next.PreviousId = from.Id;
+      next.CreatedAtUtc = now;
+      db.Challenges.Add(next);
+      await db.SaveChangesAsync();
+
+      foreach (var m in members)
+      {
+        var habitId = await AddHabit(next, m.UserId, m.Timezone, start);
+        db.ChallengeParticipants.Add(new ChallengeParticipantData
+        {
+          ChallengeId = next.Id, UserId = m.UserId, Status = (int)ParticipantStatus.Joined, Timezone = m.Timezone,
+          HabitId = habitId, StartsOn = start, JoinedAtUtc = m.JoinedAtUtc, Muted = m.Muted, ShareDone = m.ShareDone,
+          OwnGoal = m.OwnGoal, InvitedByUserId = m.InvitedByUserId,
+        });
+        // The same proof (NFC tag, Strava tick) as before.
+        if (m.HabitId is { } old &&
+            await db.ProofBindings.AsNoTracking().FirstOrDefaultAsync(b => b.HabitId == old) is { } binding)
+          db.ProofBindings.Add(new ProofBindingData
+          {
+            HabitId = habitId, PluginKey = binding.PluginKey, PluginVersion = binding.PluginVersion,
+            Settings = binding.Settings,
+          });
+      }
+
+      from.NextId = next.Id;
+      await db.SaveChangesAsync();
+      await tx.CommitAsync();
+      db.ChangeTracker.Clear();
+      return next.Id;
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "GoAgain failed for ChallengeId={ChallengeId}", fromId);
+      await tx.RollbackAsync();
+      db.ChangeTracker.Clear();
+      throw;
+    }
+  }
+
+  public async Task<Result<List<Domain.Challenge.Challenge>>> ListLive()
+  {
+    try
+    {
       var data = await Full()
-        .Where(c => (c.Status == (int)ChallengeStatus.Upcoming && c.JoinDeadlineUtc <= now) ||
-                    c.Status == (int)ChallengeStatus.Active)
-        .OrderBy(c => c.StartDate).AsSplitQuery().ToListAsync();
+        .Where(c => c.Status == (int)ChallengeStatus.Waiting || c.Status == (int)ChallengeStatus.Active)
+        .OrderBy(c => c.CreatedAtUtc).AsSplitQuery().ToListAsync();
       return data.Select(c => c.ToDomain()).ToList();
     }
     catch (Exception e)
     {
-      logger.LogError(e, "ListDue challenges failed");
+      logger.LogError(e, "ListLive quests failed");
       throw;
     }
   }
@@ -318,21 +403,11 @@ public class ChallengeRepository(MainDbContext db, ILogger<ChallengeRepository> 
       }
 
       foreach (var d in confirm.Days)
-      {
         db.ChallengeDays.Add(new ChallengeDayData
         {
           ChallengeId = confirm.ChallengeId, Date = d.Date, Result = (int)d.Result, StreakAfter = d.StreakAfter,
-          ConfirmedAtUtc = now,
+          GraceUsed = d.GraceUsed, ConfirmedAtUtc = now,
         });
-        foreach (var u in d.GraceUsedBy)
-        {
-          var date = d.Date;
-          await db.ChallengeParticipants
-            .Where(p => p.ChallengeId == confirm.ChallengeId && p.UserId == u && p.GraceUsedOn == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(p => p.GraceUsedOn, date));
-        }
-      }
-
       await db.SaveChangesAsync();
       await tx.CommitAsync();
       db.ChangeTracker.Clear();
@@ -358,54 +433,6 @@ public class ChallengeRepository(MainDbContext db, ILogger<ChallengeRepository> 
     catch (Exception e)
     {
       logger.LogError(e, "ListDays failed for ChallengeId={ChallengeId}", challengeId);
-      throw;
-    }
-  }
-
-  public async Task<Result<List<HeldSlot>>> ListHeldSlots(string? userId)
-  {
-    try
-    {
-      var query = from p in db.ChallengeParticipants
-                  join c in db.Challenges on p.ChallengeId equals c.Id
-                  join h in db.Habits on p.HabitId equals h.Id into hs
-                  from h in hs.DefaultIfEmpty()
-                  join b in db.ProofBindings on p.HabitId equals b.HabitId into bs
-                  from b in bs.DefaultIfEmpty()
-                  where p.SlotReleasedAtUtc == null && p.HabitId != null && Holding.Contains(p.Status)
-                  select new
-                  {
-                    p.ChallengeId, p.UserId, p.HabitId, ChallengeStatus = c.Status, p.Status,
-                    EndsOn = h == null ? null : h.EndsOn, p.Timezone, ProofKey = b == null ? null : b.PluginKey,
-                    Pending = db.HabitChecks.Any(x => x.HabitId == p.HabitId && x.Status == HabitCheckStatusData.Pending)
-                  };
-      if (userId != null) query = query.Where(x => x.UserId == userId);
-      var rows = await query.AsNoTracking().ToListAsync();
-      return rows.Select(r => new HeldSlot(r.ChallengeId, r.UserId, r.HabitId, (ChallengeStatus)r.ChallengeStatus,
-        (ParticipantStatus)r.Status, r.EndsOn, r.Timezone, r.ProofKey, r.Pending)).ToList();
-    }
-    catch (Exception e)
-    {
-      logger.LogError(e, "ListHeldSlots failed for UserId={UserId}", userId);
-      throw;
-    }
-  }
-
-  public async Task<Result<int>> ReleaseSlots(List<(Guid ChallengeId, string UserId)> slots, DateTime nowUtc)
-  {
-    try
-    {
-      var now = DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc);
-      var released = 0;
-      foreach (var (challengeId, userId) in slots)
-        released += await db.ChallengeParticipants
-          .Where(p => p.ChallengeId == challengeId && p.UserId == userId && p.SlotReleasedAtUtc == null)
-          .ExecuteUpdateAsync(s => s.SetProperty(p => p.SlotReleasedAtUtc, now));
-      return released;
-    }
-    catch (Exception e)
-    {
-      logger.LogError(e, "ReleaseSlots failed for {Count} slots", slots.Count);
       throw;
     }
   }
@@ -466,20 +493,178 @@ public class ChallengeRepository(MainDbContext db, ILogger<ChallengeRepository> 
     }
   }
 
-  // Slots the user holds now; counted under the user's lock before taking one more.
-  internal static Task<int> CountSlots(MainDbContext db, string userId) =>
-    db.ChallengeParticipants.CountAsync(p =>
-      p.UserId == userId && p.HabitId != null && p.SlotReleasedAtUtc == null && Holding.Contains(p.Status));
-
-  // The member's challenge habit: its own one-habit routine, the shared task and days, and checks
-  // only from the start to the end date in the locked timezone.
-  internal static async Task<Result<Guid>> AddHabit(MainDbContext db, string userId, ChallengeData challenge,
-    ChallengeHabitChoice choice)
+  public async Task<Result<ChallengeLinkPrincipal?>> GetLiveLink(Guid challengeId, string userId, DateTime nowUtc)
   {
-    if (choice.Stake > 0 && choice.CharityId is { } charityId &&
-        !await db.Charities.AnyAsync(c => c.Id == charityId && c.DeletedAt == null))
-      return new InvalidRequestException("CharityId", $"Charity {charityId} is not available");
+    try
+    {
+      var now = DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc);
+      var data = await db.ChallengeLinks.AsNoTracking()
+        .Where(l => l.ChallengeId == challengeId && l.UserId == userId && l.ExpiresAtUtc > now)
+        .OrderByDescending(l => l.CreatedAtUtc).FirstOrDefaultAsync();
+      return data?.ToPrincipal();
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "GetLiveLink failed for ChallengeId={ChallengeId}", challengeId);
+      throw;
+    }
+  }
 
+  public async Task<Result<ChallengeLinkPrincipal>> CreateLink(ChallengeLinkPrincipal link)
+  {
+    try
+    {
+      var data = link.ToData();
+      db.ChallengeLinks.Add(data);
+      await db.SaveChangesAsync();
+      db.ChangeTracker.Clear();
+      return data.ToPrincipal();
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "CreateLink failed for ChallengeId={ChallengeId}", link.ChallengeId);
+      db.ChangeTracker.Clear();
+      throw;
+    }
+  }
+
+  public async Task<Result<ChallengeLinkPrincipal?>> GetLink(string code)
+  {
+    try
+    {
+      return (await db.ChallengeLinks.AsNoTracking().FirstOrDefaultAsync(l => l.Code == code))?.ToPrincipal();
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "GetLink failed");
+      throw;
+    }
+  }
+
+  public async Task<Result<QuestPushPrincipal?>> EnqueuePush(QuestPushRecord record)
+  {
+    var data = record.ToData();
+    try
+    {
+      db.QuestPushes.Add(data);
+      await db.SaveChangesAsync();
+      return data.ToPrincipal();
+    }
+    catch (UniqueConstraintException)
+    {
+      return (QuestPushPrincipal?)null; // already queued or sent
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "EnqueuePush failed for Kind={Kind}", record.Kind);
+      throw;
+    }
+    finally
+    {
+      db.Entry(data).State = EntityState.Detached;
+    }
+  }
+
+  public async Task<Result<List<QuestPushPrincipal>>> ListDuePushes(DateTime nowUtc, int limit)
+  {
+    try
+    {
+      var now = DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc);
+      var data = await db.QuestPushes.AsNoTracking()
+        .Where(p => p.Status == (int)QuestPushStatus.Pending && p.NotBeforeUtc <= now)
+        .OrderBy(p => p.NotBeforeUtc).Take(limit).ToListAsync();
+      return data.Select(p => p.ToPrincipal()).ToList();
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "ListDuePushes failed");
+      throw;
+    }
+  }
+
+  public async Task<Result<List<DateTime>>> ListBuzzes(string userId, DateTime sinceUtc)
+  {
+    try
+    {
+      var since = DateTime.SpecifyKind(sinceUtc, DateTimeKind.Utc);
+      var times = await db.QuestPushes.AsNoTracking()
+        .Where(p => p.UserId == userId && p.Buzzed && p.SentAtUtc >= since)
+        .Select(p => p.SentAtUtc!.Value).ToListAsync();
+      return times.Select(t => DateTime.SpecifyKind(t, DateTimeKind.Utc)).ToList();
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "ListBuzzes failed for UserId={UserId}", userId);
+      throw;
+    }
+  }
+
+  public async Task<Result<Unit>> MarkPush(Guid id, QuestPushStatus status, bool buzzed, DateTime atUtc)
+  {
+    try
+    {
+      var at = DateTime.SpecifyKind(atUtc, DateTimeKind.Utc);
+      await db.QuestPushes.Where(p => p.Id == id).ExecuteUpdateAsync(s => s
+        .SetProperty(p => p.Status, (int)status)
+        .SetProperty(p => p.Buzzed, buzzed)
+        .SetProperty(p => p.SentAtUtc, status == QuestPushStatus.Sent ? at : null));
+      // Old pushes only matter for today's buzz count.
+      var old = at - PushRetention;
+      await db.QuestPushes.Where(p => p.Status != (int)QuestPushStatus.Pending && p.NotBeforeUtc < old)
+        .ExecuteDeleteAsync();
+      return new Unit();
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "MarkPush failed for Id={Id}", id);
+      throw;
+    }
+  }
+
+  public async Task<Result<Unit>> DelayPush(Guid id, DateTime notBeforeUtc)
+  {
+    try
+    {
+      var at = DateTime.SpecifyKind(notBeforeUtc, DateTimeKind.Utc);
+      await db.QuestPushes.Where(p => p.Id == id).ExecuteUpdateAsync(s => s.SetProperty(p => p.NotBeforeUtc, at));
+      return new Unit();
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "DelayPush failed for Id={Id}", id);
+      throw;
+    }
+  }
+
+  public async Task<Result<Dictionary<string, string>>> ListTimezones(List<string> userIds)
+  {
+    try
+    {
+      return await db.Configurations.AsNoTracking().Where(c => userIds.Contains(c.UserId))
+        .ToDictionaryAsync(c => c.UserId, c => c.Timezone);
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "ListTimezones failed");
+      throw;
+    }
+  }
+
+  // Serialises joins, leaves and go again on one quest (its 20 places, its start).
+  private Task Lock(Guid challengeId) =>
+    db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"challenge:" + challengeId}, 0))");
+
+  private async Task<Result<JoinOutcome>> Fail(IDbContextTransaction tx, Exception e)
+  {
+    await tx.RollbackAsync();
+    db.ChangeTracker.Clear();
+    return e;
+  }
+
+  // The member's quest habit: its own one-habit routine, the shared task and days, no stake, and
+  // checks only from startsOn to the quest's last date in the member's locked timezone.
+  private async Task<Guid> AddHabit(ChallengeData challenge, string userId, string timezone, DateOnly startsOn)
+  {
     var routine = new RoutineRecord { Name = challenge.Task }.ToData(userId);
     db.Routines.Add(routine);
     var lastSortOrder = await db.Habits.Where(h => h.UserId == userId && h.DeletedAt == null)
@@ -492,28 +677,26 @@ public class ChallengeRepository(MainDbContext db, ILogger<ChallengeRepository> 
       RoutineId = routine.Id,
       SortOrder = lastSortOrder + 1 ?? 0,
       ChallengeId = challenge.Id,
-      StartsOn = challenge.StartDate,
-      EndsOn = challenge.StartDate.AddDays(7 * challenge.Weeks - 1),
+      StartsOn = startsOn,
+      EndsOn = challenge.StartDate!.Value.AddDays(challenge.LengthDays - 1),
+      PictureKey = challenge.Cover,
     };
     db.Habits.Add(habit);
     db.HabitVersions.Add(new HabitVersionRecord
     {
-      CharityId = choice.Stake > 0 ? choice.CharityId : null,
+      CharityId = null,
       Task = challenge.Task,
       DaysOfWeek = challenge.DaysOfWeek,
-      HabitTime = choice.HabitTime,
-      NotificationTime = choice.NotificationTime,
-      Stake = new Money(choice.Stake, Currency.FromCode("USD")),
+      Stake = new Money(0m, Currency.FromCode("USD")),
       Ratio = 1.0m,
-      Timezone = choice.Timezone,
+      Timezone = timezone,
     }.ToData(habit.Id, 1));
     await db.SaveChangesAsync();
     return habit.Id;
   }
 
-  // Soft-deletes challenge habits and drops their open checks (they never started or the challenge
-  // was cancelled).
-  internal static async Task DeleteHabits(MainDbContext db, List<Guid> habitIds, DateTime now)
+  // Soft-deletes quest habits and drops their open checks.
+  private async Task DeleteHabits(List<Guid> habitIds, DateTime now)
   {
     if (habitIds.Count == 0) return;
     await db.Habits.Where(h => habitIds.Contains(h.Id) && h.DeletedAt == null)

@@ -1,44 +1,35 @@
 namespace Domain.Challenge;
 
-// Every expected refusal of the circle and challenge features. The API maps each to its problem.
+// Every expected refusal of the quest features. The API maps each to its problem.
 public enum ChallengeError
 {
-  CircleFull,
+  QuestFull,
   InviteExpired,
-  InviteLinkRevoked,
-  InviteCancelled,
-  NotCircleOwner,
-  SlotsFull,
   JoinClosed,
-  StartTooSoon,
+  NotHost,
+  Locked,
   HabitLocked,
   AlreadyNudged,
   NudgeNotAllowed,
+  StravaNotAllowed,
 }
 
 public class ChallengeException(ChallengeError error, string? message = null) : Exception(message ?? error switch
 {
-  ChallengeError.CircleFull => "This circle already has 10 people.",
-  ChallengeError.InviteExpired => "This invite expired.",
-  ChallengeError.InviteLinkRevoked => "This link is no longer active.",
-  ChallengeError.InviteCancelled => "This invite is no longer active.",
-  ChallengeError.NotCircleOwner => "Only the circle owner can do this.",
-  ChallengeError.SlotsFull => "Your challenge slots are full.",
-  ChallengeError.JoinClosed => "Joining this challenge has closed.",
-  ChallengeError.StartTooSoon => "Give everyone at least 48 hours before the start.",
-  ChallengeError.HabitLocked => "This habit belongs to a challenge. Leave the challenge instead.",
+  ChallengeError.QuestFull => "This quest already has 20 friends.",
+  ChallengeError.InviteExpired => "This link has expired.",
+  ChallengeError.JoinClosed => "This quest has ended.",
+  ChallengeError.NotHost => "Only the host can do this.",
+  ChallengeError.Locked => "The goal and length lock once the quest starts.",
+  ChallengeError.HabitLocked => "This habit belongs to a quest. Leave the quest instead.",
   ChallengeError.AlreadyNudged => "Someone already nudged them today.",
+  ChallengeError.StravaNotAllowed => "Strava isn't on for you in this quest.",
   _ => "You can't nudge them now.",
 })
 {
   public ChallengeError Error { get; } = error;
 
-  // SlotsFull: the user's challenge slots.
-  public ChallengeSlots? Slots { get; init; }
-
-  // StartTooSoon: the next valid scheduled date.
-  public DateOnly? EarliestStartDate { get; init; }
-
   // NudgeNotAllowed: done, protected, muted, not_open, not_participant or self.
+  // StravaNotAllowed: quest (the host didn't allow it), plan (needs Pro), no_habit.
   public string? Reason { get; init; }
 }

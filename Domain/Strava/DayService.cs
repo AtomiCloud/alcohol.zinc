@@ -167,8 +167,8 @@ public class StravaDayService(
     var habits = ((List<SchedulableHabit>)await checks.ListSchedulableHabits(userId, null))
       .Where(h => stravaRuns && h.ProofKey == StravaProofPlugin.Key && h.IsScheduledOn(date))
       .ToDictionary(h => h.HabitId);
-    var sportTypes = ((List<ProofBinding>)await bindings.ListForUser(userId, StravaProofPlugin.Key))
-      .ToDictionary(b => b.Principal.HabitId, b => SportTypesOf(b.Principal.Record.Settings));
+    var settings = ((List<ProofBinding>)await bindings.ListForUser(userId, StravaProofPlugin.Key))
+      .ToDictionary(b => b.Principal.HabitId, b => SettingsOf(b.Principal.Record.Settings));
     var dayChecks = ((List<CheckPrincipal>)await checks.ListForDate([.. habits.Keys], date))
       .ToDictionary(c => c.HabitId);
     var evidence = (Dictionary<Guid, string>)await checks.ListEvidence(
@@ -197,7 +197,7 @@ public class StravaDayService(
       }
 
       open.Add(new MatchHabit(h.HabitId, h.SortTime, h.SortOrder,
-        sportTypes.GetValueOrDefault(h.HabitId) ?? []));
+        settings.GetValueOrDefault(h.HabitId) ?? new StravaSettings()));
       state[h.HabitId] = (check, holds);
     }
 
@@ -285,10 +285,11 @@ public class StravaDayService(
   }
 
   private static MatchActivity ToMatch(StravaActivityPrincipal a) =>
-    new(a.ActivityId, a.Record.StartUtc, a.Record.SportType, a.Record.Manual, a.Assignment);
+    new(a.ActivityId, a.Record.StartUtc, a.Record.SportType, a.Record.Manual, a.Assignment, a.Record.DistanceM,
+      a.Record.MovingTimeS);
 
-  private static HashSet<string> SportTypesOf(string settings) =>
-    [.. JsonSerializer.Deserialize<StravaSettings>(settings, SettingsJson)?.SportTypes ?? []];
+  private static StravaSettings SettingsOf(string settings) =>
+    JsonSerializer.Deserialize<StravaSettings>(settings, SettingsJson) ?? new StravaSettings();
 
   // A day is locked once it settled: its local midnight plus the Strava upload wait.
   private bool Locked(DateOnly date, TimeZoneInfo tz, DateTime now) =>

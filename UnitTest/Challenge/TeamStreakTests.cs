@@ -2,13 +2,15 @@ using Domain.Challenge;
 
 namespace UnitTest.Challenge;
 
-// The team streak rules (A1): the streak grows only when everyone finished; each member's 1 grace
-// day holds it once; dates confirm in order once every result is final.
+// The group streak rules: grace days are shared by the group (1 per friend each week, new on
+// Monday) and a covered miss still grows the streak; first days and rests count only when done.
 public class TeamStreakTests
 {
+  // Monday 8 March 2027.
   private static readonly DateOnly Mon = new(2027, 3, 8);
-  private static readonly DateOnly Wed = new(2027, 3, 10);
-  private static readonly DateOnly Fri = new(2027, 3, 12);
+  private static readonly DateOnly Tue = Mon.AddDays(1);
+  private static readonly DateOnly Wed = Mon.AddDays(2);
+  private static readonly DateOnly NextMon = Mon.AddDays(7);
 
   private static MemberOutcome Done(string u) => new(u, MemberDayStatus.Done, true);
   private static MemberOutcome Missed(string u) => new(u, MemberDayStatus.Missed, true);
@@ -17,141 +19,115 @@ public class TeamStreakTests
   private static (DateOnly, List<MemberOutcome>) Day(DateOnly d, params MemberOutcome[] m) => (d, m.ToList());
 
   [Fact]
-  public void EachMemberHasOneGraceDay_ThenTheNextMissResets()
+  public void SharedGraceDays_CoverAnyonesMisses_AndTheStreakStillGrows()
   {
-    // The UX example: the streak is 4. Mia forgets Monday, Sam forgets Wednesday, Mia again Friday.
-    var grace = new HashSet<string> { "mia", "sam", "jo" };
-    var verdicts = TeamStreak.ConfirmInOrder(new ChallengeStreak(4, 5, Mon.AddDays(-1)),
+    // 3 friends, so 3 grace days this week. Mia misses Monday and Tuesday, Sam misses Wednesday:
+    // the pool covers all three, whoever missed, and the streak grows every day.
+    var left = new Dictionary<DateOnly, int> { [Mon] = 3 };
+    var verdicts = TeamStreak.ConfirmInOrder(new ChallengeStreak(4, 4, Mon.AddDays(-1)),
       [Day(Mon, Missed("mia"), Done("sam"), Done("jo")),
-        Day(Wed, Done("mia"), Missed("sam"), Done("jo")),
-        Day(Fri, Missed("mia"), Done("sam"), Done("jo"))], grace);
+        Day(Tue, Missed("mia"), Done("sam"), Done("jo")),
+        Day(Wed, Done("mia"), Protected("sam"), Done("jo"))], left);
 
-    verdicts.Select(v => (v.Result, v.StreakAfter)).Should().Equal(
-      (DayResult.Held, 4), (DayResult.Held, 4), (DayResult.Reset, 0));
-    verdicts[0].GraceUsedBy.Should().Equal("mia");
-    verdicts[1].GraceUsedBy.Should().Equal("sam");
-    verdicts[2].BestAfter.Should().Be(5, "a reset keeps the best streak");
-    grace.Should().Equal("jo");
+    verdicts.Select(v => (v.Result, v.StreakAfter, v.GraceUsed)).Should().Equal(
+      (DayResult.Covered, 5, 1), (DayResult.Covered, 6, 1), (DayResult.Covered, 7, 1));
+    verdicts[^1].BestAfter.Should().Be(7);
+    left[Mon].Should().Be(0);
   }
 
   [Fact]
-  public void SkipsAndFreezesCountAsUnfinished_AndAllWhoMissedNeedAGraceDay()
+  public void MoreMissesThanGraceDaysLeft_ResetsWithoutSpendingAny()
   {
-    // Mia skipped and Sam used a freeze: both need a grace day. Sam has none left, so the streak
-    // resets, and Mia's grace day is not spent on a day that reset anyway.
-    var grace = new HashSet<string> { "mia", "jo" };
-    var v = TeamStreak.ConfirmInOrder(new ChallengeStreak(3, 3, null),
-      [Day(Mon, Protected("mia"), Protected("sam"), Done("jo"))], grace).Single();
+    // 1 grace day left, 2 friends missed: it resets, and the leaf is kept for later.
+    var left = new Dictionary<DateOnly, int> { [Mon] = 1 };
+    var v = TeamStreak.ConfirmInOrder(new ChallengeStreak(9, 12, null),
+      [Day(Mon, Missed("mia"), Missed("sam"), Done("jo"))], left).Single();
 
-    v.Result.Should().Be(DayResult.Reset);
-    v.GraceUsedBy.Should().BeEmpty();
-    grace.Should().BeEquivalentTo(["mia", "jo"]);
+    (v.Result, v.StreakAfter, v.BestAfter, v.GraceUsed).Should().Be((DayResult.Reset, 0, 12, 0));
+    left[Mon].Should().Be(1);
   }
 
   [Fact]
-  public void TwoMembersWithGraceMissingTheSameDay_BothSpendIt()
+  public void GraceDays_RenewOnMonday()
   {
-    var grace = new HashSet<string> { "mia", "sam" };
-    var v = TeamStreak.ConfirmInOrder(new ChallengeStreak(2, 2, null),
-      [Day(Mon, Protected("mia"), Missed("sam"), Done("jo"))], grace).Single();
-
-    (v.Result, v.StreakAfter).Should().Be((DayResult.Held, 2));
-    v.GraceUsedBy.Should().BeEquivalentTo(["mia", "sam"]);
-  }
-
-  [Fact]
-  public void EveryoneFinished_AddsOne_AndRaisesBestOnlyPastIt()
-  {
-    var verdicts = TeamStreak.ConfirmInOrder(new ChallengeStreak(4, 5, null),
-      [Day(Mon, Done("mia"), Done("sam")), Day(Wed, Done("mia"), Done("sam"))], new HashSet<string>());
-
-    verdicts.Select(v => (v.StreakAfter, v.BestAfter)).Should().Equal((5, 5), (6, 6));
-  }
-
-  [Fact]
-  public void ALaterDate_NeverConfirmsBeforeAnEarlierOne()
-  {
-    // Wednesday is all done and final, but Monday still waits for Sam's late Strava proof.
-    var stillOpen = new MemberOutcome("sam", MemberDayStatus.Done, Final: false);
+    // The week's last leaf goes on Monday; Tuesday's miss resets. The next Monday has new ones.
+    var left = new Dictionary<DateOnly, int> { [Mon] = 1, [NextMon] = 2 };
     var verdicts = TeamStreak.ConfirmInOrder(new ChallengeStreak(1, 1, null),
-      [Day(Wed, Done("mia"), Done("sam")), Day(Mon, Done("mia"), stillOpen)], new HashSet<string>());
+      [Day(Mon, Missed("mia"), Done("sam")), Day(Tue, Done("mia"), Missed("sam")),
+        Day(NextMon, Missed("mia"), Done("sam"))], left);
 
-    verdicts.Should().BeEmpty();
+    verdicts.Select(v => v.Result).Should().Equal(DayResult.Covered, DayResult.Reset, DayResult.Covered);
+    verdicts[^1].StreakAfter.Should().Be(1);
   }
 
   [Fact]
-  public void AlreadyConfirmedDates_AreSkipped()
+  public void AFirstDayMiss_CostsNothing_ButAFirstDayFinishCounts()
   {
-    var verdicts = TeamStreak.ConfirmInOrder(new ChallengeStreak(1, 1, Mon),
-      [Day(Mon, Missed("mia"), Done("sam")), Day(Wed, Done("mia"), Done("sam"))], new HashSet<string>());
+    // Jo joined today: their miss neither resets nor spends a leaf; the rest finishing grows it.
+    var left = new Dictionary<DateOnly, int> { [Mon] = 0 };
+    var miss = TeamStreak.Confirm(Mon, 3, 3,
+      [Done("mia"), Done("sam"), new MemberOutcome("jo", MemberDayStatus.Missed, true, Practice: true)], 0)!;
+    var done = TeamStreak.Confirm(Mon, 3, 3,
+      [Done("mia"), new MemberOutcome("jo", MemberDayStatus.Done, true, Practice: true)], 0)!;
 
-    verdicts.Single().Date.Should().Be(Wed);
-    verdicts.Single().StreakAfter.Should().Be(2);
+    (miss.Result, miss.StreakAfter, miss.GraceUsed).Should().Be((DayResult.EveryoneFinished, 4, 0));
+    (done.Result, done.StreakAfter).Should().Be((DayResult.EveryoneFinished, 4));
+    left[Mon].Should().Be(0);
   }
 
   [Fact]
-  public void SomeoneWhoLeft_CannotEarnTheTeamADay_NorCostAGraceDay()
+  public void OnTheVeryFirstDay_NobodyFinishing_LeavesTheStreakAlone()
   {
-    var grace = new HashSet<string> { "lee" };
-    var left = new MemberOutcome("lee", MemberDayStatus.Missed, true, Departed: true);
-    var v = TeamStreak.ConfirmInOrder(new ChallengeStreak(4, 4, null),
-      [Day(Mon, Done("mia"), Done("sam"), left)], grace).Single();
+    var v = TeamStreak.Confirm(Mon, 0, 0,
+      [new MemberOutcome("host", MemberDayStatus.Missed, true, Practice: true),
+        new MemberOutcome("mia", MemberDayStatus.Missed, true, Practice: true)], 0)!;
 
-    (v.Result, v.StreakAfter).Should().Be((DayResult.Held, 4));
-    v.GraceUsedBy.Should().BeEmpty();
-    grace.Should().Contain("lee");
-  }
-}
-
-public class ChallengeTimingTests
-{
-  // Monday 1 March 2027 at noon in Singapore.
-  private static readonly DateTime Now = new(2027, 3, 1, 4, 0, 0, DateTimeKind.Utc);
-  private static readonly DateOnly Wed = new(2027, 3, 3);
-  private static readonly DateOnly Thu = new(2027, 3, 4);
-  private static readonly string[] Daily =
-    ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-
-  [Fact]
-  public void TheEarliestMidnightAmongTheTeam_Decides()
-  {
-    // Wednesday's midnight is 36 hours away in Singapore but 52 in Los Angeles.
-    ChallengeTiming.StartsInTime(Wed, ["America/Los_Angeles"], Now).Should().BeTrue();
-    ChallengeTiming.StartsInTime(Wed, ["America/Los_Angeles", "Asia/Singapore"], Now).Should().BeFalse();
-    ChallengeTiming.StartsInTime(Thu, ["America/Los_Angeles", "Asia/Singapore"], Now).Should().BeTrue();
-    ChallengeTiming.EarliestStart(Daily, ["America/Los_Angeles", "Asia/Singapore"], Now).Should().Be(Thu);
+    (v.Result, v.StreakAfter).Should().Be((DayResult.Held, 0));
   }
 
   [Fact]
-  public void AnOpenLink_AllowsForTheFirstTimeZoneToReachMidnight()
+  public void ARestingFriend_StopsCounting_UntilTheyCheckIn()
   {
-    // Thursday midnight in UTC+14 is Wednesday 10:00 UTC: only 54 hours, fine; Wednesday is not.
-    ChallengeTiming.StartsInTime(Thu, [ChallengeRules.EarliestTimezone], Now).Should().BeTrue();
-    ChallengeTiming.EarliestStart(["Wednesday", "Friday"], ["America/Los_Angeles", ChallengeRules.EarliestTimezone], Now)
-      .Should().Be(new DateOnly(2027, 3, 5));
+    var resting = new MemberOutcome("jo", MemberDayStatus.Missed, true, Resting: true);
+    var back = new MemberOutcome("jo", MemberDayStatus.Done, true, Resting: true);
+
+    TeamStreak.Confirm(Mon, 5, 5, [Done("mia"), resting], 0)!.Should()
+      .Be(new DayVerdict(Mon, DayResult.EveryoneFinished, 6, 6, 0));
+    TeamStreak.Confirm(Mon, 5, 5, [Missed("mia"), back], 0)!.Result.Should().Be(DayResult.Reset);
   }
 
   [Fact]
-  public void JoiningCloses_AtTheEarlierOfAWeekAndTheFirstMidnight()
+  public void ThreeMissesInARow_MakeAFriendRest_AnythingElseDoesNot()
   {
-    ChallengeTiming.JoinDeadline(Thu, ["Asia/Singapore", "America/Los_Angeles"], Now)
-      .Should().Be(new DateTime(2027, 3, 3, 16, 0, 0, DateTimeKind.Utc), "Singapore's Thursday starts first");
-    ChallengeTiming.JoinDeadline(new DateOnly(2027, 3, 22), ["Asia/Singapore"], Now)
-      .Should().Be(Now.AddDays(7));
+    var m = MemberDayStatus.Missed;
+    TeamStreak.Resting([m, m, m]).Should().BeTrue();
+    TeamStreak.Resting([m, m]).Should().BeFalse("only 2 dates so far");
+    TeamStreak.Resting([m, m, MemberDayStatus.Protected]).Should().BeFalse("a skip is not being away");
+    TeamStreak.Resting([MemberDayStatus.Done, m, m, m]).Should().BeFalse("they checked in last time");
   }
-}
 
-public class ChallengeTextsTests
-{
   [Fact]
-  public void Names_AndFinishedTitles()
+  public void DatesConfirmInOrder_AndStopAtTheFirstOpenOne()
   {
-    ChallengeTexts.Names(["Mia"]).Should().Be("Mia");
-    ChallengeTexts.Names(["Mia", "Sam"]).Should().Be("Mia and Sam");
-    ChallengeTexts.Names(["Mia", "Sam", "Jo"]).Should().Be("Mia, Sam and 1 other");
-    ChallengeTexts.Names(["Mia", "Sam", "Jo", "Lee"]).Should().Be("Mia, Sam and 2 others");
-    ChallengeTexts.Finished(["Mia", "Sam"]).Should().Be("Mia and Sam finished");
-    ChallengeTexts.Finished(["Mia", "Sam", "Jo"]).Should().Be("3 friends finished");
-    ChallengeTexts.NudgeQuestion("Walk 20 min").Should().Be("Want to walk 20 min today?");
+    var left = new Dictionary<DateOnly, int> { [Mon] = 2 };
+    var verdicts = TeamStreak.ConfirmInOrder(new ChallengeStreak(2, 2, null),
+      [Day(Wed, Done("mia"), Done("sam")),
+        Day(Mon, Done("mia"), Done("sam")),
+        Day(Tue, Done("mia"), new MemberOutcome("sam", MemberDayStatus.Done, false))], left);
+
+    verdicts.Select(v => v.Date).Should().Equal(Mon);
+  }
+
+  [Fact]
+  public void GracePool_IsOnePerFriendInTheQuestThatWeek()
+  {
+    // Mia all along, Sam joins on Sunday, Jo left last week, Ana joins next week.
+    var members = new (DateOnly, DateOnly?)[]
+    {
+      (Mon.AddDays(-14), null), (Mon.AddDays(6), null), (Mon.AddDays(-14), Mon.AddDays(-2)), (NextMon, null),
+    };
+
+    TeamStreak.GracePool(members, Mon).Should().Be(2);
+    TeamStreak.WeekOf(Mon.AddDays(6)).Should().Be(Mon);
   }
 }
