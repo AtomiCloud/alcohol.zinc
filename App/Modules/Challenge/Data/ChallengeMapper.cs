@@ -128,6 +128,33 @@ public static class ChallengeMapper
     new(data.Code, data.ChallengeId, data.UserId, DateTime.SpecifyKind(data.CreatedAtUtc, DateTimeKind.Utc),
       DateTime.SpecifyKind(data.ExpiresAtUtc, DateTimeKind.Utc));
 
+  // Asks
+  public static ChallengeAskData ToData(this ChallengeAskRecord record) => new ChallengeAskData
+  {
+    ChallengeId = record.ChallengeId,
+    FromUserId = record.FromUserId,
+    ToUserId = record.ToUserId,
+    Code = record.Code,
+  }.ToData(record);
+
+  // Asking again: a new asker, link and time; the identity (quest and friend) stays.
+  public static ChallengeAskData ToData(this ChallengeAskData data, ChallengeAskRecord record)
+  {
+    data.FromUserId = record.FromUserId;
+    data.Code = record.Code;
+    data.AskedAtUtc = DateTime.SpecifyKind(record.AskedAtUtc, DateTimeKind.Utc);
+    data.ExpiresAtUtc = DateTime.SpecifyKind(record.ExpiresAtUtc, DateTimeKind.Utc);
+    data.Status = (int)record.Status;
+    return data;
+  }
+
+  public static ChallengeAskRecord ToRecord(this ChallengeAskData data) =>
+    new(data.ChallengeId, data.FromUserId, data.ToUserId, data.Code,
+      DateTime.SpecifyKind(data.AskedAtUtc, DateTimeKind.Utc), DateTime.SpecifyKind(data.ExpiresAtUtc, DateTimeKind.Utc),
+      (AskStatus)data.Status);
+
+  public static ChallengeAskPrincipal ToPrincipal(this ChallengeAskData data) => new(data.Id, data.ToRecord());
+
   // Push
   public static QuestPushData ToData(this QuestPushRecord record) => new()
   {

@@ -541,6 +541,68 @@ public class ChallengeRepository(MainDbContext db, ILogger<ChallengeRepository> 
     }
   }
 
+  public async Task<Result<(ChallengeAskPrincipal Ask, bool New)>> UpsertAsk(ChallengeAskRecord record)
+  {
+    for (var attempt = 0; ; attempt++)
+    {
+      try
+      {
+        var data = await db.ChallengeAsks
+          .FirstOrDefaultAsync(a => a.ChallengeId == record.ChallengeId && a.ToUserId == record.ToUserId);
+        // New unless it was still pending and live.
+        var isNew = data == null || data.Status != (int)AskStatus.Pending ||
+                    data.ExpiresAtUtc <= DateTime.SpecifyKind(record.AskedAtUtc, DateTimeKind.Utc);
+        if (data == null) db.ChallengeAsks.Add(data = record.ToData());
+        else data.ToData(record);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        return (data.ToPrincipal(), isNew);
+      }
+      catch (UniqueConstraintException) when (attempt == 0)
+      {
+        db.ChangeTracker.Clear(); // asked at the same moment by someone else: update theirs
+      }
+      catch (Exception e)
+      {
+        logger.LogError(e, "UpsertAsk failed for ChallengeId={ChallengeId}", record.ChallengeId);
+        db.ChangeTracker.Clear();
+        throw;
+      }
+    }
+  }
+
+  public async Task<Result<List<ChallengeAskPrincipal>>> ListAsks(string toUserId, DateTime nowUtc)
+  {
+    try
+    {
+      var now = DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc);
+      var data = await db.ChallengeAsks.AsNoTracking()
+        .Where(a => a.ToUserId == toUserId && a.Status == (int)AskStatus.Pending && a.ExpiresAtUtc > now)
+        .OrderByDescending(a => a.AskedAtUtc).Take(ChallengeRules.MaxAsksAtOnce).ToListAsync();
+      return data.Select(a => a.ToPrincipal()).ToList();
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "ListAsks failed for UserId={UserId}", toUserId);
+      throw;
+    }
+  }
+
+  public async Task<Result<bool>> SetAskStatus(Guid askId, string toUserId, AskStatus status)
+  {
+    try
+    {
+      var changed = await db.ChallengeAsks.Where(a => a.Id == askId && a.ToUserId == toUserId)
+        .ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, (int)status));
+      return changed > 0;
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "SetAskStatus failed for AskId={AskId}", askId);
+      throw;
+    }
+  }
+
   public async Task<Result<QuestPushPrincipal?>> EnqueuePush(QuestPushRecord record)
   {
     var data = record.ToData();

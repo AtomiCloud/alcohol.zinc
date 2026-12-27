@@ -30,6 +30,7 @@ public static class ChallengeTexts
   public const string StillOpen = "Still open today";
   public const string ThreeDaysLeft = "3 days left";
   public static string WantsIn(string username) => $"{username} wants in";
+  public static string AsksYou(string username) => $"{username} asks you";
   public static string Joined(string username) => $"{username} joined";
   public static string StartsToday(string name) => $"{name} starts today";
   public const string YoureIn = "You’re in";

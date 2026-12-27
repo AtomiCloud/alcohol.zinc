@@ -98,6 +98,7 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
   public DbSet<ChallengeNudgeData> ChallengeNudges { get; set; }
   public DbSet<ChallengeLinkData> ChallengeLinks { get; set; }
   public DbSet<QuestPushData> QuestPushes { get; set; }
+  public DbSet<ChallengeAskData> ChallengeAsks { get; set; }
   // Push: each phone's FCM token
   public DbSet<DeviceTokenData> DeviceTokens { get; set; }
   // public DbSet<CompletionData> Completions { get; set; }
@@ -300,6 +301,13 @@ public class MainDbContext(IOptionsMonitor<Dictionary<string, DatabaseOption>> o
     link.HasIndex(x => new { x.ChallengeId, x.UserId });
     link.HasOne(x => x.Challenge).WithMany().HasForeignKey(x => x.ChallengeId).OnDelete(DeleteBehavior.Cascade);
     link.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+
+    var ask = modelBuilder.Entity<ChallengeAskData>();
+    ask.HasIndex(x => new { x.ChallengeId, x.ToUserId }).IsUnique();
+    ask.HasIndex(x => new { x.ToUserId, x.Status, x.ExpiresAtUtc });
+    ask.HasOne(x => x.Challenge).WithMany().HasForeignKey(x => x.ChallengeId).OnDelete(DeleteBehavior.Cascade);
+    ask.HasOne(x => x.FromUser).WithMany().HasForeignKey(x => x.FromUserId).OnDelete(DeleteBehavior.Cascade);
+    ask.HasOne(x => x.ToUser).WithMany().HasForeignKey(x => x.ToUserId).OnDelete(DeleteBehavior.Cascade);
 
     var questPush = modelBuilder.Entity<QuestPushData>();
     questPush.HasIndex(x => x.DedupeKey).IsUnique();
