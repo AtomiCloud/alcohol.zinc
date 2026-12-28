@@ -1,3 +1,10 @@
+## [1.71.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.70.0...v1.71.0) (2026-12-28)
+
+
+### ✨ Features ✨
+
+* let a quest goal use any unit, up to 100000 ([#163](https://github.com/AtomiCloud/alcohol.zinc/issues/163)) ([fc7f935](https://github.com/AtomiCloud/alcohol.zinc/commit/fc7f9354e65545c437ce4963e36ce03d7e979d2e))
+
 ## [1.70.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.69.0...v1.70.0) (2026-12-28)
 
 
