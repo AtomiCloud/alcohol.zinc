@@ -205,6 +205,34 @@ public class ChallengeIntegrationTests : IAsyncLifetime
   }
 
   [SkippableFact]
+  public async Task AQuestHabit_IsAnyHabitTheHostTypes_WithNoGoalOrActivity()
+  {
+    Skip.If(_conn == null, SkipReason);
+    await User("mia");
+    await User("sam");
+
+    // Longer than the old 40-character limit, with the amount in the name like a personal habit.
+    var name = "Practise the piano for 20 minutes before dinner, scales first";
+    var custom = Walk() with
+    {
+      Habit = name, Cover = "music", GoalAmount = null, GoalUnit = null, Activity = null, AllowNfc = true,
+    };
+    var id = await Create("mia", custom);
+    await Join("sam", await Link("mia", id));
+
+    var habitId = await HabitOf("sam", id);
+    var habit = await _db.Habits.AsNoTracking().SingleAsync(h => h.Id == habitId);
+    habit.PictureKey.Should().Be("music");
+    (await _db.HabitVersions.AsNoTracking().Where(v => v.HabitId == habit.Id).Select(v => v.Task).SingleAsync())
+      .Should().Be(name, "no goal is added to a name the host typed");
+
+    var tooLong = await Quests().Create("mia", custom with { Habit = new string('a', 241) }, Sg, null, Now);
+    tooLong.IsFailure().Should().BeTrue("240 characters plus a goal must fit a habit's 256");
+    var stravaWithoutSport = await Quests().Create("mia", custom with { AllowStrava = true }, Sg, null, Now);
+    stravaWithoutSport.IsFailure().Should().BeTrue("Strava still needs an activity to know which runs count");
+  }
+
+  [SkippableFact]
   public async Task AQuestStartsWhenTheFirstFriendJoins_AnyoneJoinsAnyDay_UpToTwenty()
   {
     Skip.If(_conn == null, SkipReason);
