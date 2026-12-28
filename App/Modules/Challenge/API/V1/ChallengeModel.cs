@@ -9,7 +9,7 @@ public record CreateChallengeReq(
   string? Cover,         // a habit picture key, as on a personal habit
   string Habit,          // any habit name the host types, like a personal habit
   decimal? GoalAmount,   // with GoalUnit, or both null
-  string? GoalUnit,      // km, mi or min
+  string? GoalUnit,      // times, minutes, hours, pages, steps, glasses, km, mi, m, or any custom text
   string? Activity,      // run, walk, ride or swim (needed for Strava)
   string[] DaysOfWeek,
   int LengthDays,        // 3 to 365

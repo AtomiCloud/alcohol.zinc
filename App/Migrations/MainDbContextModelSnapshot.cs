@@ -197,8 +197,8 @@ namespace App.Migrations
                         .HasColumnType("numeric");
 
                     b.Property<string>("GoalUnit")
-                        .HasMaxLength(8)
-                        .HasColumnType("character varying(8)");
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
 
                     b.Property<string>("Habit")
                         .IsRequired()

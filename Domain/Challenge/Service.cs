@@ -110,7 +110,10 @@ public class ChallengeService(
   public async Task<Result<Challenge>> Create(string userId, ChallengeRecord record, string timezone,
     bool? shareDone, DateTime nowUtc)
   {
-    var invalid = Validate(record with { Name = record.Name.Trim(), Habit = record.Habit.Trim() }, timezone);
+    var invalid = Validate(record with
+    {
+      Name = record.Name.Trim(), Habit = record.Habit.Trim(), GoalUnit = CleanUnit(record.GoalUnit),
+    }, timezone);
     if (invalid != null) return invalid;
     var created = await repo.Create(userId, Clean(record), timezone, nowUtc);
     if (created.IsFailure()) return created.FailureOrDefault();
@@ -954,6 +957,10 @@ public class ChallengeService(
       return (await proofs.Unbind(userId, habitId)).Then(_ => new Unit(), Errors.MapNone);
     }
 
+    // Strava proves only that it was done, a distance or a time: a count goal (pages) never
+    // completes from an activity.
+    if (!StravaProofPlugin.Measures.Contains(ChallengeRules.MeasureOf(record.GoalUnit)))
+      return new ChallengeException(ChallengeError.StravaNotAllowed) { Reason = "goal" };
     var settings = JsonSerializer.Serialize(new StravaSettings
     {
       SportTypes = ChallengeRules.SportTypes(record.Activity),
@@ -961,9 +968,15 @@ public class ChallengeService(
       {
         "km" => (double?)(record.GoalAmount * 1000m),
         "mi" => (double?)(record.GoalAmount * 1609.344m),
+        "m" => (double?)record.GoalAmount,
         _ => null,
       },
-      MinMovingTimeS = record.GoalUnit == "min" ? (int?)(record.GoalAmount * 60m) : null,
+      MinMovingTimeS = record.GoalUnit switch
+      {
+        "minutes" => (int?)(record.GoalAmount * 60m),
+        "hours" => (int?)(record.GoalAmount * 3600m),
+        _ => null,
+      },
     }, Json);
     return (await proofs.Bind(userId, habitId, StravaProofPlugin.Key, settings)).Then(_ => new Unit(), Errors.MapNone);
   }
@@ -1013,8 +1026,14 @@ public class ChallengeService(
       errors["habit"] = [$"Habit must be 1 to {ChallengeRules.HabitMaxLength} characters"];
     if ((r.GoalAmount == null) != (r.GoalUnit == null))
       errors["goalUnit"] = ["Give both a goal amount and its unit, or neither"];
-    else if (r.GoalAmount is { } a && (a <= 0 || a > ChallengeRules.MaxOwnGoal || !ChallengeRules.GoalUnits.Contains(r.GoalUnit)))
-      errors["goalAmount"] = ["The goal must be above 0, in km, mi or min"];
+    else if (r.GoalAmount is { } a && (a <= 0 || a > ChallengeRules.MaxOwnGoal))
+      errors["goalAmount"] = [$"The goal must be above 0 and at most {ChallengeRules.MaxOwnGoal}"];
+    else if (r.GoalUnit is { } u && (u.Length is 0 or > ChallengeRules.GoalUnitMaxLength || u.Any(char.IsControl)))
+      errors["goalUnit"] = [$"The unit must be 1 to {ChallengeRules.GoalUnitMaxLength} characters"];
+    else if (r.Task.Length > ChallengeRules.TaskMaxLength)
+      errors["habit"] = [$"The habit with its goal must be at most {ChallengeRules.TaskMaxLength} characters"];
+    else if (r.AllowStrava && !StravaProofPlugin.Measures.Contains(ChallengeRules.MeasureOf(r.GoalUnit)))
+      errors["goalUnit"] = ["Strava can only check a distance or time goal"];
     if (r.Activity != null && !ChallengeRules.Activities.Contains(r.Activity))
       errors["activity"] = ["Activity must be run, walk, ride or swim"];
     if (r.AllowStrava && r.Activity == null) errors["activity"] = ["Strava needs an activity"];
@@ -1031,8 +1050,18 @@ public class ChallengeService(
     Name = r.Name.Trim(),
     Habit = r.Habit.Trim(),
     Cover = string.IsNullOrWhiteSpace(r.Cover) ? null : r.Cover.Trim(),
+    GoalUnit = CleanUnit(r.GoalUnit),
     DaysOfWeek = r.DaysOfWeek.Select(d => Enum.Parse<DayOfWeek>(d, true).ToString()).Distinct().ToArray(),
   };
+
+  // A unit the app offers, in its own spelling ("Pages" is "pages"; older builds send "min"); any
+  // other text is the host's custom unit, trimmed.
+  private static string? CleanUnit(string? unit)
+  {
+    if (unit?.Trim() is not { } u) return null;
+    if (u.Equals("min", StringComparison.OrdinalIgnoreCase)) return "minutes";
+    return ChallengeRules.GoalUnits.FirstOrDefault(g => g.Equals(u, StringComparison.OrdinalIgnoreCase)) ?? u;
+  }
 
   private static bool SameLocked(ChallengeRecord a, ChallengeRecord b) =>
     a.Habit == b.Habit && a.GoalAmount == b.GoalAmount && a.GoalUnit == b.GoalUnit && a.Activity == b.Activity &&

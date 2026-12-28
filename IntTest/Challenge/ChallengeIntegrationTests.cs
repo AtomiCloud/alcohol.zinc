@@ -17,6 +17,7 @@ using Domain.Challenge;
 using Domain.Check;
 using Domain.Device;
 using Domain.Entitlement;
+using Domain.Exceptions;
 using Domain.Habit;
 using Domain.Notification;
 using Domain.Proof;
@@ -488,6 +489,59 @@ public class ChallengeIntegrationTests : IAsyncLifetime
     await Join("sam", await Link("mia", plain));
     (await Quests().UpdateMe("sam", plain, null, null, false, true)).FailureOrDefault().Should()
       .BeOfType<ChallengeException>().Which.Reason.Should().Be("quest");
+  }
+
+  [SkippableFact]
+  public async Task AQuestGoal_TakesAnyUnit_UpToAHundredThousand()
+  {
+    Skip.If(_conn == null, SkipReason);
+    await User("mia");
+    Task<Result<Domain.Challenge.Challenge>> Make(decimal amount, string unit) =>
+      Quests().Create("mia", Walk() with { Habit = "Swim", GoalAmount = amount, GoalUnit = unit }, Sg, null, Now);
+
+    // A custom unit is the host's own words; a listed one keeps the list's spelling.
+    (await Make(40, " laps of the pool ")).Get().Principal.Record.Task.Should().Be("Swim 40 laps of the pool");
+    (await Make(10, "Pages")).Get().Principal.Record.GoalUnit.Should().Be("pages");
+    (await Make(20, "min")).Get().Principal.Record.GoalUnit.Should().Be("minutes", "older builds still send min");
+    (await Make(100000, "steps")).Get().Principal.Record.Task.Should().Be("Swim 100000 steps");
+
+    (await Make(100001, "steps")).IsFailure().Should().BeTrue("goals stop at 100000");
+    (await Make(5, new string('x', 25))).IsFailure().Should().BeTrue("a unit is at most 24 characters");
+    var tooLong = await Quests().Create("mia",
+      Walk() with { Habit = new string('a', 240), GoalAmount = 100000, GoalUnit = new string('u', 24) }, Sg, null, Now);
+    tooLong.IsFailure().Should().BeTrue("the habit with its goal must fit a habit's 256 characters");
+  }
+
+  [SkippableFact]
+  public async Task Strava_OnlyChecksDistanceOrTime_ACountGoalNeverCompletesFromIt()
+  {
+    Skip.If(_conn == null, SkipReason);
+    await User("mia");
+    await User("sam");
+    _pro.Add("sam");
+
+    // A count goal can't use Strava: an activity has no pages.
+    var pages = await Quests().Create("mia", Walk(strava: true) with { GoalAmount = 10, GoalUnit = "pages" }, Sg,
+      null, Now);
+    pages.FailureOrDefault().Should().BeOfType<InvalidRequestException>();
+
+    // A time goal in hours: a run of an hour or more proves it.
+    var hours = await Create("mia", Walk(strava: true) with { GoalAmount = 1.5m, GoalUnit = "hours" });
+    await Join("sam", await Link("mia", hours));
+    (await Quests().UpdateMe("sam", hours, null, null, false, true)).Get().Should().NotBeNull();
+    var (_, timed) = _proofs.Bound[await HabitOf("sam", hours)];
+    JsonDocument.Parse(timed).RootElement.GetProperty("minMovingTimeS").GetInt32().Should().Be(5400);
+
+    // A quest stored with a count unit (as if written before this rule) still never binds Strava.
+    var metres = await Create("mia", Walk(strava: true) with { GoalAmount = 800, GoalUnit = "m" });
+    await Join("sam", await Link("mia", metres));
+    var row = await _db.Challenges.SingleAsync(c => c.Id == metres);
+    row.GoalUnit = "pages";
+    await _db.SaveChangesAsync();
+    _db.ChangeTracker.Clear();
+    (await Quests().UpdateMe("sam", metres, null, null, false, true)).FailureOrDefault().Should()
+      .BeOfType<ChallengeException>().Which.Reason.Should().Be("goal");
+    _proofs.Bound.Should().NotContainKey(await HabitOf("sam", metres));
   }
 
   private async Task Friends(string a, string b)

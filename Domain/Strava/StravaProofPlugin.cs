@@ -29,6 +29,9 @@ public sealed class StravaProofPlugin(IStravaConnectionRepository connections)
   public const string Key = "strava";
   public const int Version = 1;
 
+  // An activity proves it was done, and can prove a moving time or a distance goal. Never a count.
+  public static readonly string[] Measures = [ProofMeasures.Done, ProofMeasures.Time, ProofMeasures.Distance];
+
   // Strava's SportType values (developers.strava.com/docs/reference, read 2026-11-11).
   public static readonly string[] SportTypes =
   [
@@ -65,7 +68,8 @@ public sealed class StravaProofPlugin(IStravaConnectionRepository connections)
       required = new[] { "sportTypes" },
       additionalProperties = false
     }),
-    Feature = "proof.strava"
+    Feature = "proof.strava",
+    Measures = StravaProofPlugin.Measures,
   };
 
   protected override Dictionary<string, string[]> Validate(StravaSettings settings)

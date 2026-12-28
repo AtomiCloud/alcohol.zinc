@@ -24,7 +24,7 @@ public class ChallengeData
 
   public decimal? GoalAmount { get; set; }
 
-  [MaxLength(8)]
+  [MaxLength(24)]
   public string? GoalUnit { get; set; }
 
   [MaxLength(16)]

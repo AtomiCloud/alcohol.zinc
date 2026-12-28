@@ -17,7 +17,8 @@ public sealed class ManualProofPlugin : ProofPlugin<Empty, Empty>
     Version = ManualProofPlugin.Version,
     Platforms = ["ios", "android"],
     SettingsSchema = """{"type":"object","properties":{},"additionalProperties":false}""",
-    AlwaysBound = true
+    AlwaysBound = true,
+    Measures = [ProofMeasures.Done],
   };
 
   protected override Task<Result<ProofVerdict?>> Evaluate(Empty settings, Empty payload, ProofEvent e,
