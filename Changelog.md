@@ -1,3 +1,10 @@
+## [1.69.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.68.0...v1.69.0) (2026-12-28)
+
+
+### ✨ Features ✨
+
+* let a quest use any habit name and picture ([#161](https://github.com/AtomiCloud/alcohol.zinc/issues/161)) ([9bd75a1](https://github.com/AtomiCloud/alcohol.zinc/commit/9bd75a188c2cc7cc3bc5548056615b827271f934))
+
 ## [1.68.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.67.0...v1.68.0) (2026-12-27)
 
 
