@@ -162,6 +162,9 @@ public static class OptionsExtensions
     // Register Habit Options
     services.RegisterOption<HabitOption>(HabitOption.Key);
 
+    // Register friend quest (share link host) Options
+    services.RegisterOption<QuestOption>(QuestOption.Key);
+
     // Register Subscription (tier catalog + renewal) Options.
     // Note: the free tier deliberately sits below the pre-subscription stub
     // defaults (product decision 2026-07-06: free = 2 habits, no vacation/

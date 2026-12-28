@@ -170,7 +170,7 @@ public enum NudgeDelivery
 public record ChallengeNudgePrincipal(Guid ChallengeId, string TargetUserId, DateOnly Date, string SenderUserId,
   NudgeDelivery Delivery, DateTime CreatedAtUtc);
 
-// A member's share link: t.lazytax.club/c/{Code}. Every member has their own, for 7 days.
+// A member's share link: <Quest:LinkBase>{Code}. Every member has their own, for 7 days.
 public record ChallengeLinkPrincipal(string Code, Guid ChallengeId, string UserId, DateTime CreatedAtUtc,
   DateTime ExpiresAtUtc);
 

@@ -352,3 +352,6 @@ Subscription:
       Features: [proof.strava, stake.money, stake.friends]
       StoreProductId: ultimate_monthly
       StoreBasePlanId: monthly
+# Friend quest share links: LinkBase + code. Each landscape's argon serves this host's page and app-link files.
+Quest:
+  LinkBase: https://t.lazytax.club/c/

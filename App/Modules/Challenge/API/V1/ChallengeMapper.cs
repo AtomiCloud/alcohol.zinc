@@ -6,9 +6,6 @@ namespace App.Modules.Challenge.API.V1;
 
 public static class ChallengeApiMapper
 {
-  // The app opens this link; argon serves t.lazytax.club/c/{code} for people without the app.
-  public const string LinkBase = "https://t.lazytax.club/c/";
-
   private static string D(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
   private static string? D(DateOnly? d) => d is { } x ? D(x) : null;
 
@@ -92,7 +89,9 @@ public static class ChallengeApiMapper
   public static QuestAskRes ToRes(this QuestAsk a) => new(a.Ask.Id, a.Ask.Record.Code, a.From.ToRes(),
     a.Challenge.Principal.ToSummaryRes(), a.Challenge.Members().Count, a.Ask.Record.ExpiresAtUtc);
 
-  public static LinkRes ToRes(this ChallengeLinkPrincipal l) => new(l.Code, LinkBase + l.Code, l.ExpiresAtUtc);
+  // linkBase: the landscape's link host (Quest:LinkBase). The app opens the link; argon serves it otherwise.
+  public static LinkRes ToRes(this ChallengeLinkPrincipal l, string linkBase) =>
+    new(l.Code, linkBase + l.Code, l.ExpiresAtUtc);
 
   public static JoinRes ToRes(this JoinOutcome o) => new(o.ChallengeId, o.Status.ToRes(), o.HabitId);
 

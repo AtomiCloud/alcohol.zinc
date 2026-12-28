@@ -131,7 +131,7 @@ public class ChallengeNudgeData
   public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
-// A member's share link: t.lazytax.club/c/{Code}.
+// A member's share link: <Quest:LinkBase>{Code}.
 public class ChallengeLinkData
 {
   [Key, MaxLength(32)]
