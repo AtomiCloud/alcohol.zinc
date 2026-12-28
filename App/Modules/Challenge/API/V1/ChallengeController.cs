@@ -1,6 +1,7 @@
 using System.Net.Mime;
 using App.Error.V1;
 using App.Modules.Common;
+using App.StartUp.Options;
 using App.StartUp.Services;
 using App.StartUp.Services.Auth;
 using App.Utility;
@@ -10,6 +11,7 @@ using Domain.Challenge;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 
 namespace App.Modules.Challenge.API.V1;
 
@@ -18,7 +20,11 @@ namespace App.Modules.Challenge.API.V1;
 [ApiController]
 [Consumes(MediaTypeNames.Application.Json)]
 [Route("api/v{version:apiVersion}/[controller]")]
-public class ChallengeController(IChallengeService service, IAuthHelper authHelper) : AtomiControllerBase(authHelper)
+public class ChallengeController(
+  IChallengeService service,
+  IAuthHelper authHelper,
+  IOptionsMonitor<QuestOption> quest
+) : AtomiControllerBase(authHelper)
 {
   // My quests, and the ones I asked to join, newest first.
   [Authorize, HttpGet("{userId}")]
@@ -87,7 +93,7 @@ public class ChallengeController(IChallengeService service, IAuthHelper authHelp
   {
     var result = await this.GuardAsync(userId)
       .ThenAwait(_ => service.Link(userId, id, DateTime.UtcNow))
-      .Then(l => l?.ToRes(), Errors.MapNone);
+      .Then(l => l?.ToRes(quest.CurrentValue.LinkBase), Errors.MapNone);
     return this.ReturnNullableResult(result, NotFound(id));
   }
 
@@ -187,7 +193,7 @@ public class ChallengeController(IChallengeService service, IAuthHelper authHelp
     return this.ReturnResult(result);
   }
 
-  // Public (argon's page t.lazytax.club/c/{code}): the inviter's username and the quest, never other
+  // Public (argon's page <Quest:LinkBase>{code}): the inviter's username and the quest, never other
   // names. 404 for an unknown code, 410 only when the link has expired, 409 once the quest ended.
   // Rate limited per client.
   [AllowAnonymous, EnableRateLimiting(RateLimitService.PublicLink), HttpGet("link/{code}/preview")]
