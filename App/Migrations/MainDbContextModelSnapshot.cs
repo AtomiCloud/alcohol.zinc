@@ -202,8 +202,8 @@ namespace App.Migrations
 
                     b.Property<string>("Habit")
                         .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
 
                     b.Property<string>("HostUserId")
                         .IsRequired()

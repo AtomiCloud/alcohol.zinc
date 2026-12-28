@@ -204,7 +204,9 @@ public static class ChallengeRules
   public const int MinLength = 3;
   public const int MaxLength = 365;
   public const int NameMaxLength = 40;
-  public const int HabitMaxLength = 40;
+  // A quest habit is a habit like any other: the host types its name. With its goal added it
+  // stays within a personal habit's 256-character task.
+  public const int HabitMaxLength = 240;
   public const int MaxOwnGoal = 1000;
   public static readonly string[] GoalUnits = ["km", "mi", "min"];
   public static readonly string[] Activities = ["run", "walk", "ride", "swim"];

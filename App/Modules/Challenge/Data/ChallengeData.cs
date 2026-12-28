@@ -19,7 +19,7 @@ public class ChallengeData
   [MaxLength(32)]
   public string? Cover { get; set; }
 
-  [MaxLength(64)]
+  [MaxLength(256)]
   public required string Habit { get; set; }
 
   public decimal? GoalAmount { get; set; }

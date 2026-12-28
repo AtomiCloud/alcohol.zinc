@@ -6,8 +6,8 @@ public record UserRefRes(string UserId, string Username);
 
 public record CreateChallengeReq(
   string Name,
-  string? Cover,
-  string Habit,          // "Walk", "Read", or the host's own
+  string? Cover,         // a habit picture key, as on a personal habit
+  string Habit,          // any habit name the host types, like a personal habit
   decimal? GoalAmount,   // with GoalUnit, or both null
   string? GoalUnit,      // km, mi or min
   string? Activity,      // run, walk, ride or swim (needed for Strava)
@@ -23,7 +23,7 @@ public record CreateChallengeReq(
 
 public record UpdateChallengeReq(
   string Name,
-  string? Cover,
+  string? Cover,         // a habit picture key, as on a personal habit
   string Habit,
   decimal? GoalAmount,
   string? GoalUnit,
