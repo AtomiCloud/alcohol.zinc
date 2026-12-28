@@ -1,3 +1,10 @@
+## [1.70.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.69.0...v1.70.0) (2026-12-28)
+
+
+### ✨ Features ✨
+
+* per-landscape quest share link host ([#162](https://github.com/AtomiCloud/alcohol.zinc/issues/162)) ([2b475d8](https://github.com/AtomiCloud/alcohol.zinc/commit/2b475d8097468e5426ecd8785f851e24ba63bdfb))
+
 ## [1.69.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.68.0...v1.69.0) (2026-12-28)
 
 
