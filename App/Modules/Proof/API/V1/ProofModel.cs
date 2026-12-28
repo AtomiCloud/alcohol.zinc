@@ -24,5 +24,6 @@ public record PluginManifestRes(
   string SettingsSchema,
   string? MinTier,   // cheapest plan with Feature; kept for old app builds
   bool AlwaysBound,
-  string? Feature    // plan feature key that runs it ("proof.strava"); null = every plan
+  string? Feature,   // plan feature key that runs it ("proof.strava"); null = every plan
+  string[] Measures  // what it can prove: done, count, time, distance (the app greys out the rest)
 );

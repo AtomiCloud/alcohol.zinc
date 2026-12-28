@@ -14,6 +14,18 @@ public record PluginManifest
   public required string SettingsSchema { get; init; } // JSON Schema for the binding's settings
   public string? Feature { get; init; }
   public bool AlwaysBound { get; init; }
+
+  // What it can prove (ProofMeasures), so the app can grey out a method a goal needs more from.
+  public required string[] Measures { get; init; }
+}
+
+// What a proof can measure: that it was done, a count (pages), a time (minutes) or a distance (km).
+public static class ProofMeasures
+{
+  public const string Done = "done";
+  public const string Count = "count";
+  public const string Time = "time";
+  public const string Distance = "distance";
 }
 
 // One proof per habit (v1). Targets such as "5 km" live in Settings, never in the habit.

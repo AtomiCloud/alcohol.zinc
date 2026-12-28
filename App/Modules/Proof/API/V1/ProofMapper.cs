@@ -15,5 +15,5 @@ public static class ProofMapper
         ? null
         : plans.Tiers.Where(t => t.Value.Features.Contains(m.Feature)).OrderBy(t => t.Value.PriceCents)
           .Select(t => t.Key).FirstOrDefault(),
-      m.AlwaysBound, m.Feature);
+      m.AlwaysBound, m.Feature, m.Measures);
 }

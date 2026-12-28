@@ -62,7 +62,8 @@ public class ProofIntegrationTests : IAsyncLifetime
 
     public override PluginManifest Manifest { get; } = new()
     {
-      Key = "run", Name = "Run", Version = 3, Platforms = ["ios"], SettingsSchema = "{}", Feature = feature
+      Key = "run", Name = "Run", Version = 3, Platforms = ["ios"], SettingsSchema = "{}", Feature = feature,
+      Measures = [ProofMeasures.Done]
     };
 
     protected override Task<Result<Unit>> OnBind(ProofBinding binding, RunSettings settings)

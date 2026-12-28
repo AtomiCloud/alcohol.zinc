@@ -27,7 +27,8 @@ public class ProofPluginTests
   {
     public override PluginManifest Manifest { get; } = new()
     {
-      Key = "run", Name = "Run", Version = 1, Platforms = ["ios"], SettingsSchema = "{}", Feature = "proof.run"
+      Key = "run", Name = "Run", Version = 1, Platforms = ["ios"], SettingsSchema = "{}", Feature = "proof.run",
+      Measures = [ProofMeasures.Done]
     };
 
     protected override Dictionary<string, string[]> Validate(RunSettings settings) =>

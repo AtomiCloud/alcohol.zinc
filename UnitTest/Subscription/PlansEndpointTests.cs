@@ -94,7 +94,11 @@ public class PlansEndpointTests
     var strava = new Domain.Strava.StravaProofPlugin(null!).Manifest.ToRes(shipped);
     strava.Feature.Should().Be("proof.strava");
     strava.MinTier.Should().Be("pro");
-    new Domain.Proof.ManualProofPlugin().Manifest.ToRes(shipped).MinTier.Should().BeNull();
+    // The app greys out a method that can't measure the goal: Strava has no counts, Check in only done.
+    strava.Measures.Should().BeEquivalentTo("done", "time", "distance");
+    var manual = new Domain.Proof.ManualProofPlugin().Manifest.ToRes(shipped);
+    manual.MinTier.Should().BeNull();
+    manual.Measures.Should().BeEquivalentTo("done");
   }
 
   // Renewals charge real cards, so the worker runs only where it is turned on on purpose:

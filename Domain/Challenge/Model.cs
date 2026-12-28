@@ -1,5 +1,6 @@
 using System.Globalization;
 using Domain.Friend;
+using Domain.Proof;
 
 namespace Domain.Challenge;
 
@@ -11,7 +12,8 @@ public record ChallengeRecord
   public required string Name { get; init; }
   public string? Cover { get; init; }
 
-  // What everyone does, e.g. "Walk", with an optional goal: 20 "min", 1 "km" or 2 "mi".
+  // What everyone does, e.g. "Walk", with an optional goal: 20 "minutes", 1 "km", 10 "pages", or
+  // any custom unit (ChallengeRules.GoalUnits).
   public required string Habit { get; init; }
   public decimal? GoalAmount { get; init; }
   public string? GoalUnit { get; init; }
@@ -207,8 +209,21 @@ public static class ChallengeRules
   // A quest habit is a habit like any other: the host types its name. With its goal added it
   // stays within a personal habit's 256-character task.
   public const int HabitMaxLength = 240;
-  public const int MaxOwnGoal = 1000;
-  public static readonly string[] GoalUnits = ["km", "mi", "min"];
+  public const int TaskMaxLength = 256; // the habit with its goal, e.g. "Read 10 pages"
+  public const int MaxOwnGoal = 100000;
+
+  // The units the app offers. Any other text up to GoalUnitMaxLength is a custom unit, a count.
+  public static readonly string[] GoalUnits = ["times", "minutes", "hours", "pages", "steps", "glasses", "km", "mi", "m"];
+  public const int GoalUnitMaxLength = 24;
+
+  // What a goal in this unit needs a proof to measure (ProofMeasures); no goal needs only done.
+  public static string MeasureOf(string? unit) => unit switch
+  {
+    null => ProofMeasures.Done,
+    "minutes" or "hours" => ProofMeasures.Time,
+    "km" or "mi" or "m" => ProofMeasures.Distance,
+    _ => ProofMeasures.Count,
+  };
   public static readonly string[] Activities = ["run", "walk", "ride", "swim"];
   public static readonly TimeSpan LinkLifetime = TimeSpan.FromDays(7);
   public const int MaxAsksAtOnce = 50;
