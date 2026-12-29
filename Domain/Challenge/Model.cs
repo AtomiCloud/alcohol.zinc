@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Domain.Friend;
 using Domain.Proof;
 
@@ -206,6 +207,21 @@ public static class ChallengeRules
   public const int MinLength = 3;
   public const int MaxLength = 365;
   public const int NameMaxLength = 40;
+
+  // A quest's name when the host gives none: its task ("Read 10 pages") when it fits NameMaxLength,
+  // else the habit, else the habit cut at a word with "…". Cut between whole characters, so an emoji
+  // or an accented letter is never split.
+  public static string DefaultName(ChallengeRecord r)
+  {
+    if (r.Task.Length <= NameMaxLength) return r.Task;
+    if (r.Habit.Length <= NameMaxLength) return r.Habit;
+    var cut = new StringBuilder();
+    var e = StringInfo.GetTextElementEnumerator(r.Habit);
+    while (e.MoveNext() && cut.Length + e.GetTextElement().Length <= NameMaxLength - 1) cut.Append(e.GetTextElement());
+    var text = cut.ToString();
+    var space = text.LastIndexOf(' ');
+    return $"{(space > 20 ? text[..space] : text).TrimEnd()}…";
+  }
   // A quest habit is a habit like any other: the host types its name. With its goal added it
   // stays within a personal habit's 256-character task.
   public const int HabitMaxLength = 240;

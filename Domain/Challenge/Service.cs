@@ -112,6 +112,9 @@ public class ChallengeService(
   public async Task<Result<Challenge>> Create(string userId, ChallengeRecord record, string timezone,
     bool? shareDone, DateTime nowUtc)
   {
+    // No name: the quest is called after its task (ChallengeRules.DefaultName).
+    if (string.IsNullOrWhiteSpace(record.Name))
+      record = record with { Name = ChallengeRules.DefaultName(record with { Habit = record.Habit.Trim() }) };
     var invalid = Validate(record with
     {
       Name = record.Name.Trim(), Habit = record.Habit.Trim(), GoalUnit = CleanUnit(record.GoalUnit),
