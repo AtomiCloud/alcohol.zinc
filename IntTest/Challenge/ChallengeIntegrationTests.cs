@@ -112,11 +112,19 @@ public class ChallengeIntegrationTests : IAsyncLifetime
   private sealed class FakePushSender : IPushSender
   {
     public readonly List<(string Token, PushMessage Message, DateTime At)> Sent = [];
+    public readonly List<(string Token, string Kind, DateTime At)> Busy = []; // FCM could not take these
+    public HashSet<string> BusyTokens { get; } = []; // FCM answers 503 for these
     public DateTime Clock { get; set; }
     public bool Enabled => true;
 
     public Task<Result<PushResult>> Send(string token, PushMessage message)
     {
+      if (BusyTokens.Contains(token))
+      {
+        Busy.Add((token, message.Data["kind"], Clock));
+        return Task.FromResult<Result<PushResult>>(PushResult.Retry());
+      }
+
       Sent.Add((token, message, Clock));
       return Task.FromResult<Result<PushResult>>(PushResult.Sent);
     }
@@ -386,6 +394,48 @@ public class ChallengeIntegrationTests : IAsyncLifetime
     days.Should().Equal(1, 2, 3, 0, 1, 2);
     (await Quests().View("mia", id, SgAt(7, 9))).Get()!.Today!.Members.Single(m => m.User.UserId == "jo").Status
       .Should().Be("resting");
+  }
+
+  [SkippableFact]
+  public async Task Pushes_FcmBusy_TriedAgainLater_ThenGivenUp_WithoutCountingABuzz()
+  {
+    Skip.If(_conn == null, SkipReason);
+    foreach (var u in new[] { "mia", "ana" }) await User(u);
+    var id = await Create("mia");
+    await Join("ana", await Link("mia", id));
+    await Day(SgAt(2, 0, 5));
+    _pushes.Sent.Clear();
+
+    // 9:00: FCM is busy for Ana's phone. The nudge waits, and goes again 1 then 2 minutes later.
+    _pushes.BusyTokens.Add("token-ana");
+    _pushes.Clock = SgAt(2, 9);
+    (await Quests().Nudge("mia", id, "ana", SgAt(2, 9))).Get().Should().Be(NudgeDelivery.Held);
+    await Day(SgAt(2, 9, 1));
+    BusyNudges().Should().Equal(SgAt(2, 9), SgAt(2, 9, 1));
+    await Day(SgAt(2, 9, 2));
+    BusyNudges().Should().HaveCount(2, "the second retry waits 2 minutes");
+    _pushes.BusyTokens.Clear();
+    await Day(SgAt(2, 9, 3));
+    var (_, message, at) = _pushes.Sent.Should().ContainSingle(p => p.Token == "token-ana").Subject;
+    (message.Title, message.Silent, at).Should().Be(("mia nudged you", false, SgAt(2, 9, 3)));
+    var sent = await _db.QuestPushes.AsNoTracking().SingleAsync(p => p.Kind == QuestPushKinds.Nudge);
+    (sent.Status, sent.Retries, sent.Buzzed).Should().Be(((int)QuestPushStatus.Sent, 2, true));
+
+    // Next day FCM stays busy: after 5 retries the nudge is given up, and no buzz is counted.
+    _pushes.BusyTokens.Add("token-ana");
+    _pushes.Busy.Clear();
+    _pushes.Clock = SgAt(3, 12);
+    (await Quests().Nudge("mia", id, "ana", SgAt(3, 12))).Get().Should().Be(NudgeDelivery.Held);
+    for (var minute = 1; minute <= 40; minute++) await Day(SgAt(3, 12, minute));
+    BusyNudges().Select(at => (at - SgAt(3, 12)).TotalMinutes).Should().Equal(0, 1, 3, 7, 15, 31);
+    var given = await _db.QuestPushes.AsNoTracking()
+      .SingleAsync(p => p.Kind == QuestPushKinds.Nudge && p.Status != (int)QuestPushStatus.Sent);
+    (given.Status, given.Retries, given.Buzzed).Should().Be(((int)QuestPushStatus.Undelivered, 5, false));
+    (await new ChallengeRepository(_db, NullLogger<ChallengeRepository>.Instance).ListBuzzes("ana", SgAt(3, 0)))
+      .Get().Should().BeEmpty();
+
+    List<DateTime> BusyNudges() =>
+      _pushes.Busy.Where(b => b.Token == "token-ana" && b.Kind == "quest_nudge").Select(b => b.At).ToList();
   }
 
   [SkippableFact]

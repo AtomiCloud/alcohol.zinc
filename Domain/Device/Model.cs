@@ -31,11 +31,24 @@ public record PushMessage(string Title, string Body, Dictionary<string, string> 
   public string? Category { get; init; }
 }
 
-public enum PushResult
+public enum PushOutcome
 {
   Sent,
-  Unregistered // The token is dead (app removed, or signed out): drop it.
+  Dead, // The token is never valid again (app removed, signed out, malformed): drop it.
+  Retry, // FCM could not take it now (busy, overloaded, its own error, unreachable): send again later.
 }
+
+// What became of a push to one phone. RetryAfter: FCM's Retry-After, when it gave one.
+public record PushResult(PushOutcome Outcome, TimeSpan? RetryAfter = null)
+{
+  public static readonly PushResult Sent = new(PushOutcome.Sent);
+  public static readonly PushResult Dead = new(PushOutcome.Dead);
+  public static PushResult Retry(TimeSpan? after = null) => new(PushOutcome.Retry, after);
+}
+
+// What became of a push to all of a person's phones. Phones: how many got it. Retry: at least one
+// could not take it now (FCM's RetryAfter, the longest, when it gave one).
+public record PushReport(int Phones, bool Retry, TimeSpan? RetryAfter);
 
 // Delivers to one token (Firebase Cloud Messaging).
 public interface IPushSender
@@ -61,9 +74,9 @@ public interface IDeviceService
   Task<Result<DevicePrincipal>> Register(string userId, DeviceRecord record);
   Task<Result<Unit?>> Unregister(string userId, string token);
 
-  // Best effort to each of the user's phones; drops tokens Firebase calls dead. Never fails: returns
-  // how many phones took it.
-  Task<int> Push(string userId, PushMessage message);
+  // Best effort to each of the user's phones; drops tokens Firebase calls dead. Never fails: says
+  // how many phones took it, and whether one could take it later.
+  Task<PushReport> Push(string userId, PushMessage message);
 }
 
 public class DeviceService(IDeviceRepository repo, IPushSender sender, ILogger<DeviceService> logger) : IDeviceService
@@ -85,30 +98,48 @@ public class DeviceService(IDeviceRepository repo, IPushSender sender, ILogger<D
 
   public Task<Result<Unit?>> Unregister(string userId, string token) => repo.Delete(userId, (token ?? "").Trim());
 
-  public async Task<int> Push(string userId, PushMessage message)
+  public async Task<PushReport> Push(string userId, PushMessage message)
   {
-    if (!sender.Enabled) return 0;
+    if (!sender.Enabled) return new PushReport(0, false, null);
     var sent = 0;
+    var retry = false;
+    TimeSpan? retryAfter = null;
     try
     {
       var devices = await repo.ListForUsers([userId]);
       if (devices.IsFailure())
       {
         logger.LogError(devices.FailureOrDefault(), "Listing devices for push failed for UserId={UserId}", userId);
-        return 0;
+        return new PushReport(0, false, null);
       }
 
       foreach (var d in devices.Get())
       {
         var r = await sender.Send(d.Record.Token, message);
         if (r.IsFailure())
+        {
           logger.LogWarning(r.FailureOrDefault(), "Push to a {Platform} device of UserId={UserId} failed",
             d.Record.Platform, userId);
-        else if (r.Get() == PushResult.Sent) sent++;
-        else
+          continue;
+        }
+
+        var result = r.Get();
+        switch (result.Outcome)
         {
-          logger.LogInformation("Dropping a dead {Platform} push token of UserId={UserId}", d.Record.Platform, userId);
-          await repo.Delete(userId, d.Record.Token);
+          case PushOutcome.Sent:
+            sent++;
+            break;
+          case PushOutcome.Retry:
+            logger.LogInformation("FCM could not take a push to a {Platform} device of UserId={UserId} now",
+              d.Record.Platform, userId);
+            retry = true;
+            if (result.RetryAfter is { } after && (retryAfter == null || after > retryAfter)) retryAfter = after;
+            break;
+          case PushOutcome.Dead:
+            logger.LogInformation("Dropping a dead {Platform} push token of UserId={UserId}", d.Record.Platform,
+              userId);
+            await repo.Delete(userId, d.Record.Token);
+            break;
         }
       }
     }
@@ -117,6 +148,6 @@ public class DeviceService(IDeviceRepository repo, IPushSender sender, ILogger<D
       logger.LogError(e, "Push to UserId={UserId} threw", userId);
     }
 
-    return sent;
+    return new PushReport(sent, retry, retryAfter);
   }
 }

@@ -91,6 +91,9 @@ public interface IChallengeRepository
   // Adds the push unless one with its DedupeKey exists (null then).
   Task<Result<QuestPushPrincipal?>> EnqueuePush(QuestPushRecord record);
   Task<Result<List<QuestPushPrincipal>>> ListDuePushes(DateTime nowUtc, int limit);
+
+  // FCM could not take it: count the retry and wait until notBeforeUtc.
+  Task<Result<Unit>> RetryPush(Guid id, DateTime notBeforeUtc);
   Task<Result<List<DateTime>>> ListBuzzes(string userId, DateTime sinceUtc);
   Task<Result<Unit>> MarkPush(Guid id, QuestPushStatus status, bool buzzed, DateTime atUtc);
   Task<Result<Unit>> DelayPush(Guid id, DateTime notBeforeUtc);

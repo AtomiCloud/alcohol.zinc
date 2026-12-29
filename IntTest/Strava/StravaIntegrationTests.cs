@@ -542,7 +542,7 @@ public class StravaIntegrationTests : IAsyncLifetime
     public Task<Result<PushResult>> Send(string token, PushMessage message)
     {
       Sent.Add((token, message));
-      return Task.FromResult<Result<PushResult>>(Dead.Contains(token) ? PushResult.Unregistered : PushResult.Sent);
+      return Task.FromResult<Result<PushResult>>(Dead.Contains(token) ? PushResult.Dead : PushResult.Sent);
     }
   }
 

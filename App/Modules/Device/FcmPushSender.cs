@@ -39,7 +39,18 @@ public class FcmPushSender(
     try
     {
       var o = options.CurrentValue;
-      var access = await AccessToken(o);
+      string access;
+      try
+      {
+        access = await AccessToken(o);
+      }
+      catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+      {
+        // Google OAuth down or unreachable: nothing went to FCM yet, so try again later.
+        logger.LogWarning("Google OAuth did not answer: {Type} {Message}", e.GetType().Name, e.Message);
+        return PushResult.Retry();
+      }
+
       var ttl = (int)message.Ttl.TotalSeconds;
       // Android shows one notification per tag (one per quest) on its channel: "quest" buzzes,
       // "quest_quiet" doesn't. The app creates both channels.
@@ -88,19 +99,64 @@ public class FcmPushSender(
       using var response = await Http.SendAsync(request);
       if (response.IsSuccessStatusCode) return PushResult.Sent;
 
-      var error = await ErrorCode(response);
-      // A token of an app that was removed, or that Firebase expired: never valid again.
-      if (error == "UNREGISTERED") return PushResult.Unregistered;
-      if (response.StatusCode == HttpStatusCode.Unauthorized) _token = null;
-      return new HttpRequestException($"FCM send returned {(int)response.StatusCode} {error}", null,
+      var error = await ReadError(response);
+      var result = Classify(response.StatusCode, error, RetryAfter(response));
+      if (result is { Outcome: PushOutcome.Retry } && response.StatusCode == HttpStatusCode.Unauthorized)
+        _token = null; // our access token expired early: sign in again next time
+      if (result != null) return result;
+      return new HttpRequestException($"FCM send returned {(int)response.StatusCode} {error.Code}", null,
         response.StatusCode);
     }
-    catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException
-                                or CryptographicException or ArgumentException)
+    catch (HttpRequestException e) when (e.HttpRequestError is HttpRequestError.NameResolutionError
+                                           or HttpRequestError.ConnectionError)
     {
+      // The request never left: try again later.
+      logger.LogWarning("FCM unreachable: {Message}", e.Message);
+      return PushResult.Retry();
+    }
+    catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException
+                                or CryptographicException or ArgumentException or InvalidOperationException)
+    {
+      // A timeout or a dropped answer may still have reached the phone, so it is not sent again: a
+      // second sound would break the buzz limit. Also our key or message being wrong: logged.
       logger.LogError("FCM send failed: {Type} {Message}", e.GetType().Name, e.Message);
       return e;
     }
+  }
+
+  // FCM's error codes (firebase.google.com/docs/reference/fcm/rest/v1/ErrorCode) sorted by what to do
+  // with the token. null: neither the token nor the moment is at fault (our message or our setup,
+  // e.g. THIRD_PARTY_AUTH_ERROR for a bad APNs key): fail, so it is logged and looked at.
+  public static PushResult? Classify(HttpStatusCode status, FcmError error, TimeSpan? retryAfter)
+  {
+    return error.Code switch
+    {
+      // Removed app or expired token: never valid again.
+      "UNREGISTERED" => PushResult.Dead,
+      // A token of another Firebase project. Fail rather than drop: with another landscape's Firebase
+      // settings every token would answer this, and dropping would cost everyone their pushes.
+      "SENDER_ID_MISMATCH" => null,
+      // INVALID_ARGUMENT names the field. Only a bad token is the token's fault; a bad payload field
+      // (message.data, message.android.TTL, ...) is ours, and must not cost anyone their pushes.
+      "INVALID_ARGUMENT" => error.Fields.Contains("message.token") ? PushResult.Dead : null,
+      "QUOTA_EXCEEDED" or "UNAVAILABLE" or "INTERNAL" => PushResult.Retry(retryAfter),
+      "THIRD_PARTY_AUTH_ERROR" => null,
+      _ => status switch
+      {
+        HttpStatusCode.Unauthorized or HttpStatusCode.TooManyRequests or HttpStatusCode.InternalServerError
+          or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout =>
+          PushResult.Retry(retryAfter),
+        _ => null,
+      },
+    };
+  }
+
+  private static TimeSpan? RetryAfter(HttpResponseMessage response)
+  {
+    var h = response.Headers.RetryAfter;
+    if (h?.Delta is { } delta) return delta;
+    if (h?.Date is { } date) return date - DateTimeOffset.UtcNow;
+    return null;
   }
 
   private async Task<string> AccessToken(FirebaseOption o)
@@ -120,6 +176,9 @@ public class FcmPushSender(
         ["grant_type"] = "urn:ietf:params:oauth:grant-type:jwt-bearer",
         ["assertion"] = Assertion(sa, now),
       }));
+      // 4xx but 429: Google refuses our key (revoked, deleted, clock skew), which retrying won't fix.
+      if ((int)response.StatusCode is >= 400 and < 500 && response.StatusCode != HttpStatusCode.TooManyRequests)
+        throw new InvalidOperationException($"Google OAuth refused the Firebase key: {(int)response.StatusCode}");
       if (!response.IsSuccessStatusCode)
         throw new HttpRequestException($"Google OAuth returned {(int)response.StatusCode}", null, response.StatusCode);
       var res = await response.Content.ReadFromJsonAsync<TokenRes>(Json)
@@ -153,24 +212,39 @@ public class FcmPushSender(
     return $"{unsigned}.{Base64Url(signature)}";
   }
 
-  // FCM's error bodies carry details[].errorCode (e.g. UNREGISTERED); only that is read.
-  private static async Task<string?> ErrorCode(HttpResponseMessage response)
+  // An FCM error: details[].errorCode (e.g. UNREGISTERED), else the status, and the fields
+  // details[].fieldViolations[].field names (e.g. message.token).
+  public record FcmError(string? Code, IReadOnlyCollection<string> Fields);
+
+  public static FcmError ParseError(string body)
   {
     try
     {
-      using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-      if (!doc.RootElement.TryGetProperty("error", out var error)) return null;
+      using var doc = JsonDocument.Parse(body);
+      if (!doc.RootElement.TryGetProperty("error", out var error)) return new FcmError(null, []);
+      string? code = null;
+      var fields = new List<string>();
       if (error.TryGetProperty("details", out var details) && details.ValueKind == JsonValueKind.Array)
         foreach (var d in details.EnumerateArray())
-          if (d.TryGetProperty("errorCode", out var code))
-            return code.GetString();
-      return error.TryGetProperty("status", out var status) ? status.GetString() : null;
+        {
+          if (code == null && d.TryGetProperty("errorCode", out var c)) code = c.GetString();
+          if (d.TryGetProperty("fieldViolations", out var violations) && violations.ValueKind == JsonValueKind.Array)
+            foreach (var v in violations.EnumerateArray())
+              if (v.TryGetProperty("field", out var f) && f.GetString() is { } field)
+                fields.Add(field);
+        }
+
+      if (code == null && error.TryGetProperty("status", out var status)) code = status.GetString();
+      return new FcmError(code, fields);
     }
     catch (JsonException)
     {
-      return null;
+      return new FcmError(null, []);
     }
   }
+
+  private static async Task<FcmError> ReadError(HttpResponseMessage response) =>
+    ParseError(await response.Content.ReadAsStringAsync());
 
   private static string Base64Url(byte[] bytes) =>
     Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');

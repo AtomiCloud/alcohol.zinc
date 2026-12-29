@@ -176,6 +176,7 @@ public class QuestPushData
   public DateTime NotBeforeUtc { get; set; }
   public int Status { get; set; }
   public bool Buzzed { get; set; }
+  public int Retries { get; set; }
   public DateTime? SentAtUtc { get; set; }
   public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
