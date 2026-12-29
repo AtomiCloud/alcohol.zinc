@@ -188,6 +188,15 @@ public class ChallengeIntegrationTests : IAsyncLifetime
     new DateTime(2027, 3, day, hour, minute, 0, DateTimeKind.Utc).AddHours(-8);
 
   [SkippableFact]
+  public async Task AQuestWithoutAName_IsCalledAfterItsTask()
+  {
+    Skip.If(_conn == null, SkipReason);
+    await User("mia");
+    var id = await Create("mia", Walk() with { Name = "  " });
+    (await _db.Challenges.AsNoTracking().SingleAsync(c => c.Id == id)).Name.Should().Be("Walk 20 min");
+  }
+
+  [SkippableFact]
   public async Task QuestsAreFreeAndUnlimited_AndNeverUseThePersonalHabitLimit()
   {
     Skip.If(_conn == null, SkipReason);
