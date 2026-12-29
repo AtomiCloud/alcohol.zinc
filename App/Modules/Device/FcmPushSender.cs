@@ -176,8 +176,8 @@ public class FcmPushSender(
         ["grant_type"] = "urn:ietf:params:oauth:grant-type:jwt-bearer",
         ["assertion"] = Assertion(sa, now),
       }));
-      // 4xx: Google refuses our key (revoked, deleted, clock skew), which retrying won't fix.
-      if ((int)response.StatusCode is >= 400 and < 500)
+      // 4xx but 429: Google refuses our key (revoked, deleted, clock skew), which retrying won't fix.
+      if ((int)response.StatusCode is >= 400 and < 500 && response.StatusCode != HttpStatusCode.TooManyRequests)
         throw new InvalidOperationException($"Google OAuth refused the Firebase key: {(int)response.StatusCode}");
       if (!response.IsSuccessStatusCode)
         throw new HttpRequestException($"Google OAuth returned {(int)response.StatusCode}", null, response.StatusCode);
