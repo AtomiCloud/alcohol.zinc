@@ -18,7 +18,7 @@ public class V1ErrorController(IAuthHelper h) : AtomiControllerBase(h)
 {
   private static readonly IEnumerable<Type> V1ProblemTypes =
     from t in Assembly.GetExecutingAssembly().GetTypes()
-    where t.IsClass && t.Namespace == "App.Error.V1"
+    where t.IsClass && !t.IsAbstract && t.Namespace == "App.Error.V1"
     select t;
 
   [HttpGet]
