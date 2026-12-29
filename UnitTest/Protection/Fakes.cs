@@ -113,7 +113,7 @@ public sealed class FakeCheckService : ICheckService
   public Task<Result<int>> Tick(DateTime nowUtc) => throw new NotImplementedException();
   public Task<Result<HabitExecutionPrincipal?>> Report(string userId, Guid habitId, Evidence evidence, DateTime? nowUtc = null)
     => throw new NotImplementedException();
-  public Task<Result<HabitExecutionPrincipal?>> Skip(string userId, Guid habitId, string? notes, SkipQuota quota,
+  public Task<Result<HabitExecutionPrincipal>> Skip(string userId, Guid habitId, string? notes, SkipQuota quota,
     DateTime? nowUtc = null)
     => throw new NotImplementedException();
   public Task<Result<CheckPrincipal>> Undo(string userId, Guid habitId, DateOnly? localDate, bool tagged,
@@ -121,7 +121,7 @@ public sealed class FakeCheckService : ICheckService
     => throw new NotImplementedException();
   public Task<Result<CheckPrincipal?>> PendingCheckAt(string userId, Guid habitId, DateTime atUtc, DateTime? nowUtc = null)
     => throw new NotImplementedException();
-  public Task<Result<DoneCheck?>> DoneAt(string userId, Guid habitId, DateTime atUtc)
+  public Task<Result<SettledDay?>> SettledAt(string userId, Guid habitId, DateTime atUtc)
     => throw new NotImplementedException();
 }
 
