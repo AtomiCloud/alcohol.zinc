@@ -17,9 +17,9 @@ public class FileTooLarge : IDomainProblem
     this.AcceptedSize = acceptedSize;
   }
 
-  [JsonIgnore, JsonSchemaIgnore] public string Id { get; } = "invalid_file_ext";
+  [JsonIgnore, JsonSchemaIgnore] public string Id { get; } = "file_too_large";
 
-  [JsonIgnore, JsonSchemaIgnore] public string Title { get; } = "Invalid File Extension";
+  [JsonIgnore, JsonSchemaIgnore] public string Title { get; } = "File Too Large";
 
   [JsonIgnore, JsonSchemaIgnore] public string Version { get; } = "v1";
 
