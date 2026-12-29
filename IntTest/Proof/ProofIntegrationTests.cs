@@ -232,6 +232,27 @@ public class ProofIntegrationTests : IAsyncLifetime
       .Should().BeOfType<NotFoundException>();
   }
 
+  // A real skip records an execution: completing that day still refuses with the day's status
+  // instead of returning the skip as if it were done.
+  [SkippableFact]
+  public async Task CompleteHabit_AfterSkip_IsDayNotOpenAndKeepsTheSkip()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var (userId, today) = await SeedUserAtNoon();
+    var habitId = await SeedHabit(userId);
+    var versionId = await _db.HabitVersions.Where(v => v.HabitId == habitId).Select(v => v.Id).SingleAsync();
+    (await Checks.Service(_db).Skip(userId, habitId, "sick", IntTest.Check.Checks.AnySkips)).IsSuccess()
+      .Should().BeTrue();
+
+    var tap = await Habits().CompleteHabit(userId, versionId, null);
+
+    tap.FailureOrDefault().Should().BeOfType<CheckDayNotOpenException>()
+      .Which.Status.Should().Be(CheckStatus.Skipped);
+    var check = await CheckOn(habitId, today);
+    check!.Status.Should().Be(HabitCheckStatusData.Skipped);
+    check.ExecutionId.Should().NotBeNull("a real skip records an execution");
+  }
+
   // A user-wide event (a Strava activity) proves only the user's habits bound to that plugin.
   [SkippableFact]
   public async Task Route_UserWideEvent_ProvesOnlyBoundHabitsOfThatUser()

@@ -85,7 +85,7 @@ public record HabitExecutionRes(
     string? CompletedAt,     // When completed (if applicable)
     string? Notes,           // Optional notes
     bool PaymentProcessed,   // Penalty payment status
-    string? SettledBy = null // Complete only: the proof that completed the day ("manual", "strava", "nfc", ...)
+    string? SettledBy = null // Complete only: the proof plugin key that completed the day ("manual", "run", "adopted", ...). An open set
 );
 
 // A habit's check of one local day.

@@ -118,7 +118,7 @@ public class HabitService(
     var day = await checkService.SettledAt(userId, hv.HabitId, now);
     if (day.IsFailure()) return day.FailureOrDefault();
     return day.Get() is { Check.Record.Status: CheckStatus.Done, Execution: { } settled } done
-      ? new CompletedHabit(settled, done.Check.Record.SettledBy ?? ManualProofPlugin.Key)
+      ? new CompletedHabit(settled, done.Check.Record.SettledBy)
       : new CheckDayNotOpenException(day.Get()?.Check.Record.Status);
   }
 

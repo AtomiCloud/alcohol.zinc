@@ -259,6 +259,9 @@ public class CheckService(
     return new SettledDay(settled, execution);
   }
 
+  // When windows overlap (a timezone change retimes only Pending checks), this is the latest
+  // settled day covering atUtc, which may not be the one a racing tap targeted. A day that was
+  // just undone is Pending again, so it reads as no settled day (status null).
   private async Task<CheckPrincipal?> LatestSettled(Guid habitId, DateTime atUtc) =>
     ((List<CheckPrincipal>)await repo.ListCovering(habitId, atUtc))
     .Where(c => c.Record.Status != CheckStatus.Pending)

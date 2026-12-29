@@ -82,8 +82,9 @@ namespace Domain.Habit
         public required HabitExecutionRecord Record { get; init; }
     }
 
-    // A completed day and the proof that settled it ("manual", "strava", ...).
-    public record CompletedHabit(HabitExecutionPrincipal Execution, string SettledBy);
+    // A completed day and the key of the proof plugin that settled it ("manual", "run", ...,
+    // or "adopted" for a day settled before checks existed). Null for a day with no record of it.
+    public record CompletedHabit(HabitExecutionPrincipal Execution, string? SettledBy);
 
     public record HabitExecution
     {
