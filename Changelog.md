@@ -1,3 +1,10 @@
+## [1.73.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.73.0...v1.73.1) (2026-12-29)
+
+
+### 🐛 Bug Fixes 🐛
+
+* **push:** drop only dead tokens, retry a busy FCM, count only delivered pushes ([#166](https://github.com/AtomiCloud/alcohol.zinc/issues/166)) ([4876b94](https://github.com/AtomiCloud/alcohol.zinc/commit/4876b94f8f1ca661e0caf118fbb8a2d05c87dddc))
+
 ## [1.73.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.72.0...v1.73.0) (2026-12-29)
 
 
