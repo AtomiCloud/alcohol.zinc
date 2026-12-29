@@ -21,6 +21,20 @@ public class ChallengeRepository(MainDbContext db, ILogger<ChallengeRepository> 
 {
   public static readonly TimeSpan PushRetention = TimeSpan.FromDays(30);
 
+  // How long a worker owns a claimed push: covers composing it and FCM's slowest answer.
+  public static readonly TimeSpan PushLease = TimeSpan.FromMinutes(5);
+
+  // Not sent by this worker: the person's lock was busy, or another worker took the claim over.
+  private static readonly PushDecision Skipped = new(false, false, null);
+
+  // From the clock, not just the caller's time: a tick's nowUtc is from its start, minutes ago.
+  private static DateTime LeaseEnd(DateTime nowUtc) =>
+    DateTime.SpecifyKind((nowUtc > DateTime.UtcNow ? nowUtc : DateTime.UtcNow) + PushLease, DateTimeKind.Utc);
+
+  // The push, only while this worker's claim on it holds and it is still pending.
+  private IQueryable<QuestPushData> Mine(QuestPushPrincipal push) => db.QuestPushes.Where(p =>
+    p.Id == push.Id && p.ClaimToken == push.ClaimToken && p.Status == (int)QuestPushStatus.Pending);
+
   private IQueryable<ChallengeData> Full() => db.Challenges.AsNoTracking()
     .Include(c => c.Host).Include(c => c.Participants).ThenInclude(p => p.User);
 
@@ -603,9 +617,14 @@ public class ChallengeRepository(MainDbContext db, ILogger<ChallengeRepository> 
     }
   }
 
-  public async Task<Result<QuestPushPrincipal?>> EnqueuePush(QuestPushRecord record)
+  public async Task<Result<QuestPushPrincipal?>> EnqueuePush(QuestPushRecord record, DateTime? claimAtUtc = null)
   {
     var data = record.ToData();
+    if (claimAtUtc is { } claimAt)
+    {
+      data.ClaimedUntilUtc = LeaseEnd(claimAt);
+      data.ClaimToken = Guid.NewGuid();
+    }
     try
     {
       db.QuestPushes.Add(data);
@@ -627,48 +646,105 @@ public class ChallengeRepository(MainDbContext db, ILogger<ChallengeRepository> 
     }
   }
 
-  public async Task<Result<List<QuestPushPrincipal>>> ListDuePushes(DateTime nowUtc, int limit)
+  public async Task<Result<List<QuestPushPrincipal>>> ClaimDuePushes(DateTime nowUtc, int limit)
   {
     try
     {
       var now = DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc);
-      var data = await db.QuestPushes.AsNoTracking()
-        .Where(p => p.Status == (int)QuestPushStatus.Pending && p.NotBeforeUtc <= now)
-        .OrderBy(p => p.NotBeforeUtc).Take(limit).ToListAsync();
-      return data.Select(p => p.ToPrincipal()).ToList();
+      // Claim and return in one statement; SKIP LOCKED hands each push to one worker across pods.
+      var claimed = await db.QuestPushes
+        .FromSqlRaw(@"
+          UPDATE ""QuestPushes"" SET ""ClaimedUntilUtc"" = {0}, ""ClaimToken"" = {4}
+          WHERE ""Id"" IN (
+            SELECT ""Id"" FROM ""QuestPushes""
+            WHERE ""Status"" = {1} AND ""NotBeforeUtc"" <= {2}
+              AND (""ClaimedUntilUtc"" IS NULL OR ""ClaimedUntilUtc"" < {2})
+            ORDER BY ""NotBeforeUtc""
+            LIMIT {3}
+            FOR UPDATE SKIP LOCKED
+          )
+          RETURNING *",
+          LeaseEnd(now), (int)QuestPushStatus.Pending, now, limit, Guid.NewGuid())
+        .AsNoTracking().ToListAsync();
+      return claimed.OrderBy(p => p.NotBeforeUtc).Select(p => p.ToPrincipal()).ToList();
     }
     catch (Exception e)
     {
-      logger.LogError(e, "ListDuePushes failed");
+      logger.LogError(e, "ClaimDuePushes failed");
       throw;
     }
   }
 
-  public async Task<Result<List<DateTime>>> ListBuzzes(string userId, DateTime sinceUtc)
+  public async Task<Result<PushDecision>> DecidePush(QuestPushPrincipal push, DateTime nowUtc, DateTime sinceUtc,
+    Func<IReadOnlyCollection<DateTime>, PushDecision> decide)
   {
+    var userId = push.Record.UserId;
     try
     {
+      var now = DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc);
       var since = DateTime.SpecifyKind(sinceUtc, DateTimeKind.Utc);
-      var times = await db.QuestPushes.AsNoTracking()
-        .Where(p => p.UserId == userId && p.Buzzed && p.SentAtUtc >= since)
-        .Select(p => p.SentAtUtc!.Value).ToListAsync();
-      return times.Select(t => DateTime.SpecifyKind(t, DateTimeKind.Utc)).ToList();
+      await using var tx = await db.Database.BeginTransactionAsync();
+      await db.Database.LockUser(userId);
+      var buzzes = (await db.QuestPushes.AsNoTracking()
+          .Where(p => p.UserId == userId && p.Id != push.Id && p.Buzzed && p.SentAtUtc >= since)
+          .Select(p => p.SentAtUtc!.Value).ToListAsync())
+        .Select(t => DateTime.SpecifyKind(t, DateTimeKind.Utc)).ToList();
+      var decision = decide(buzzes);
+      var mine = Mine(push);
+      int changed;
+      if (!decision.Send)
+      {
+        var wait = DateTime.SpecifyKind(decision.WaitUntilUtc!.Value, DateTimeKind.Utc);
+        changed = await mine.ExecuteUpdateAsync(s => s
+          .SetProperty(p => p.NotBeforeUtc, wait)
+          .SetProperty(p => p.ClaimedUntilUtc, (DateTime?)null)
+          .SetProperty(p => p.ClaimToken, (Guid?)null)
+          .SetProperty(p => p.Buzzed, false)
+          .SetProperty(p => p.SentAtUtc, (DateTime?)null));
+      }
+      else
+      {
+        // The lease now only has to cover this one send.
+        var lease = LeaseEnd(now);
+        changed = await mine.ExecuteUpdateAsync(s => s
+          .SetProperty(p => p.ClaimedUntilUtc, lease)
+          .SetProperty(p => p.Buzzed, decision.Buzz)
+          .SetProperty(p => p.SentAtUtc, decision.Buzz ? now : null));
+      }
+
+      if (changed == 0)
+      {
+        // Our lease ran out and another worker claimed it (or it is already done): that worker sends it.
+        await tx.RollbackAsync();
+        logger.LogInformation("Push {PushId} skipped: its claim was taken over", push.Id);
+        return Skipped;
+      }
+
+      await tx.CommitAsync();
+      return decision;
+    }
+    catch (Exception e) when (UserLock.IsLockTimeout(e))
+    {
+      logger.LogInformation("Push {PushId} waits: UserId={UserId} is busy", push.Id, userId);
+      return Skipped;
     }
     catch (Exception e)
     {
-      logger.LogError(e, "ListBuzzes failed for UserId={UserId}", userId);
+      logger.LogError(e, "DecidePush failed for Id={Id}", push.Id);
       throw;
     }
   }
 
-  public async Task<Result<Unit>> MarkPush(Guid id, QuestPushStatus status, bool buzzed, DateTime atUtc)
+  public async Task<Result<Unit>> MarkPush(QuestPushPrincipal push, QuestPushStatus status, bool buzzed, DateTime atUtc)
   {
     try
     {
       var at = DateTime.SpecifyKind(atUtc, DateTimeKind.Utc);
-      await db.QuestPushes.Where(p => p.Id == id).ExecuteUpdateAsync(s => s
+      await Mine(push).ExecuteUpdateAsync(s => s
         .SetProperty(p => p.Status, (int)status)
         .SetProperty(p => p.Buzzed, buzzed)
+        .SetProperty(p => p.ClaimedUntilUtc, (DateTime?)null)
+        .SetProperty(p => p.ClaimToken, (Guid?)null)
         .SetProperty(p => p.SentAtUtc, status == QuestPushStatus.Sent ? at : null));
       // Old pushes only matter for today's buzz count.
       var old = at - PushRetention;
@@ -678,39 +754,28 @@ public class ChallengeRepository(MainDbContext db, ILogger<ChallengeRepository> 
     }
     catch (Exception e)
     {
-      logger.LogError(e, "MarkPush failed for Id={Id}", id);
+      logger.LogError(e, "MarkPush failed for Id={Id}", push.Id);
       throw;
     }
   }
 
-  public async Task<Result<Unit>> RetryPush(Guid id, DateTime notBeforeUtc)
+  public async Task<Result<Unit>> RetryPush(QuestPushPrincipal push, DateTime notBeforeUtc)
   {
     try
     {
       var at = DateTime.SpecifyKind(notBeforeUtc, DateTimeKind.Utc);
-      await db.QuestPushes.Where(p => p.Id == id).ExecuteUpdateAsync(s => s
+      await Mine(push).ExecuteUpdateAsync(s => s
         .SetProperty(p => p.NotBeforeUtc, at)
-        .SetProperty(p => p.Retries, p => p.Retries + 1));
+        .SetProperty(p => p.Retries, p => p.Retries + 1)
+        .SetProperty(p => p.ClaimedUntilUtc, (DateTime?)null)
+        .SetProperty(p => p.ClaimToken, (Guid?)null)
+        .SetProperty(p => p.Buzzed, false)
+        .SetProperty(p => p.SentAtUtc, (DateTime?)null));
       return new Unit();
     }
     catch (Exception e)
     {
-      logger.LogError(e, "RetryPush failed for Id={Id}", id);
-      throw;
-    }
-  }
-
-  public async Task<Result<Unit>> DelayPush(Guid id, DateTime notBeforeUtc)
-  {
-    try
-    {
-      var at = DateTime.SpecifyKind(notBeforeUtc, DateTimeKind.Utc);
-      await db.QuestPushes.Where(p => p.Id == id).ExecuteUpdateAsync(s => s.SetProperty(p => p.NotBeforeUtc, at));
-      return new Unit();
-    }
-    catch (Exception e)
-    {
-      logger.LogError(e, "DelayPush failed for Id={Id}", id);
+      logger.LogError(e, "RetryPush failed for Id={Id}", push.Id);
       throw;
     }
   }

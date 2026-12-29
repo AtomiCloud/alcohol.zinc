@@ -104,6 +104,8 @@ public class ChallengeService(
   public static readonly TimeSpan FinishedWait = TimeSpan.FromMinutes(2);
   public static readonly TimeSpan SendAgainAfter = TimeSpan.FromDays(2);
   public static readonly TimeSpan PushTtl = TimeSpan.FromHours(12);
+  private const int PushBatch = 20; // pushes claimed at once (one lease)
+  private const int PushBatches = 10; // at most 200 a tick
 
   private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -718,18 +720,24 @@ public class ChallengeService(
 
   private async Task<int> SendDuePushes(DateTime nowUtc)
   {
-    var due = (List<QuestPushPrincipal>)await repo.ListDuePushes(nowUtc, 200);
+    // A few at a time, so each claim's lease covers its sends even when FCM is slow.
     var sent = 0;
-    foreach (var push in due)
+    for (var batch = 0; batch < PushBatches; batch++)
     {
-      try
+      var due = (List<QuestPushPrincipal>)await repo.ClaimDuePushes(nowUtc, PushBatch);
+      foreach (var push in due)
       {
-        if (await SendOne(push, nowUtc) == NudgeDelivery.Push) sent++;
+        try
+        {
+          if (await SendOne(push, nowUtc) == NudgeDelivery.Push) sent++;
+        }
+        catch (Exception e)
+        {
+          logger.LogError(e, "Quest push {PushId} failed", push.Id);
+        }
       }
-      catch (Exception e)
-      {
-        logger.LogError(e, "Quest push {PushId} failed", push.Id);
-      }
+
+      if (due.Count < PushBatch) break;
     }
 
     return sent;
@@ -737,7 +745,7 @@ public class ChallengeService(
 
   private async Task<NudgeDelivery> Deliver(QuestPushRecord record, DateTime nowUtc)
   {
-    var queued = await repo.EnqueuePush(record);
+    var queued = await repo.EnqueuePush(record, nowUtc);
     if (queued.IsFailure() || queued.Get() is not { } push) return NudgeDelivery.Inbox;
     return await SendOne(push, nowUtc);
   }
@@ -755,18 +763,16 @@ public class ChallengeService(
     var composed = await Compose(r, nowUtc);
     if (composed is not { } m)
     {
-      await repo.MarkPush(push.Id, QuestPushStatus.Dropped, false, nowUtc);
+      await repo.MarkPush(push, QuestPushStatus.Dropped, false, nowUtc);
       return NudgeDelivery.Inbox;
     }
 
     var tz = CheckWindow.Resolve(r.Timezone);
-    var buzzes = (List<DateTime>)await repo.ListBuzzes(r.UserId, nowUtc.AddHours(-26));
-    var decision = BuzzRules.Decide(nowUtc, tz, m.Buzz, buzzes);
-    if (!decision.Send)
-    {
-      await repo.DelayPush(push.Id, decision.WaitUntilUtc!.Value);
-      return NudgeDelivery.Held;
-    }
+    // Decided, and a buzz reserved, under the person's lock: two of their pushes sent at once (a
+    // nudge during the tick, or two pods in a deploy) can't both take the day's last buzz.
+    var decision = (PushDecision)await repo.DecidePush(push, nowUtc, nowUtc.AddHours(-26),
+      buzzes => BuzzRules.Decide(nowUtc, tz, m.Buzz, buzzes));
+    if (!decision.Send) return NudgeDelivery.Held;
 
     var data = new Dictionary<string, string> { ["kind"] = $"quest_{r.Kind}" };
     if (r.ChallengeId is { } id) data["challengeId"] = id.ToString();
@@ -785,16 +791,16 @@ public class ChallengeService(
       // either way, and counts toward no buzz limit.
       if (report.Retry && QuestPushRetry.Next(nowUtc, push.Retries, report.RetryAfter) is { } next)
       {
-        await repo.RetryPush(push.Id, next);
+        await repo.RetryPush(push, next);
         return NudgeDelivery.Held;
       }
 
-      await repo.MarkPush(push.Id, QuestPushStatus.Undelivered, false, nowUtc);
+      await repo.MarkPush(push, QuestPushStatus.Undelivered, false, nowUtc);
       return NudgeDelivery.Inbox;
     }
 
     var buzzed = decision.Buzz;
-    await repo.MarkPush(push.Id, QuestPushStatus.Sent, buzzed, nowUtc);
+    await repo.MarkPush(push, QuestPushStatus.Sent, buzzed, nowUtc);
     return buzzed ? NudgeDelivery.Push : NudgeDelivery.Inbox;
   }
 

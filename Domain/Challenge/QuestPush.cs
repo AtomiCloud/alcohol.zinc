@@ -67,6 +67,7 @@ public record QuestPushPrincipal
   public DateTime? SentAtUtc { get; init; }
   public bool Buzzed { get; init; }
   public int Retries { get; init; } // times FCM could not take it (QuestPushRetry)
+  public Guid? ClaimToken { get; init; } // the claim this worker holds on it, if any
   public required QuestPushRecord Record { get; init; }
 }
 
