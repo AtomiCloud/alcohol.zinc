@@ -95,3 +95,4 @@ Firebase:
 # Quest share links open pichu's argon, which serves the page and pichu's app-link files.
 Quest:
   LinkBase: https://argon-alcohol-pichu.kirinnee.workers.dev/c/
+  Enabled: true
