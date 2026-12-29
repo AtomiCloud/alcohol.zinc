@@ -36,11 +36,9 @@ public class FcmErrorTests
   }
 
   [Fact]
-  public void ADeadOrForeignToken_IsDropped()
+  public void ADeadToken_IsDropped()
   {
     Classify(HttpStatusCode.NotFound, NotRegistered).Should().Be(PushResult.Dead);
-    Classify(HttpStatusCode.Forbidden, Error(403, "PERMISSION_DENIED", "SENDER_ID_MISMATCH"))
-      .Should().Be(PushResult.Dead);
     Classify(HttpStatusCode.BadRequest, BadToken).Should().Be(PushResult.Dead);
   }
 
@@ -49,6 +47,8 @@ public class FcmErrorTests
   {
     // Same INVALID_ARGUMENT as a bad token, but the field is ours: every token would be dropped.
     Classify(HttpStatusCode.BadRequest, BadDataKey).Should().BeNull();
+    // A foreign token, or every token when the deploy has another landscape's Firebase settings.
+    Classify(HttpStatusCode.Forbidden, Error(403, "PERMISSION_DENIED", "SENDER_ID_MISMATCH")).Should().BeNull();
     Classify(HttpStatusCode.Unauthorized, Error(401, "UNAUTHENTICATED", "THIRD_PARTY_AUTH_ERROR")).Should().BeNull();
     Classify(HttpStatusCode.Forbidden, Error(403, "PERMISSION_DENIED", null)).Should().BeNull();
   }

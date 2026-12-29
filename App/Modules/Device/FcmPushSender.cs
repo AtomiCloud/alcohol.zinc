@@ -39,7 +39,18 @@ public class FcmPushSender(
     try
     {
       var o = options.CurrentValue;
-      var access = await AccessToken(o);
+      string access;
+      try
+      {
+        access = await AccessToken(o);
+      }
+      catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+      {
+        // Google OAuth down or unreachable: nothing went to FCM yet, so try again later.
+        logger.LogWarning("Google OAuth did not answer: {Type} {Message}", e.GetType().Name, e.Message);
+        return PushResult.Retry();
+      }
+
       var ttl = (int)message.Ttl.TotalSeconds;
       // Android shows one notification per tag (one per quest) on its channel: "quest" buzzes,
       // "quest_quiet" doesn't. The app creates both channels.
@@ -96,14 +107,18 @@ public class FcmPushSender(
       return new HttpRequestException($"FCM send returned {(int)response.StatusCode} {error.Code}", null,
         response.StatusCode);
     }
-    catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+    catch (HttpRequestException e) when (e.HttpRequestError is HttpRequestError.NameResolutionError
+                                           or HttpRequestError.ConnectionError)
     {
-      // No answer (network, timeout) or Google OAuth unreachable: try again later.
-      logger.LogWarning("FCM send did not go through: {Type} {Message}", e.GetType().Name, e.Message);
+      // The request never left: try again later.
+      logger.LogWarning("FCM unreachable: {Message}", e.Message);
       return PushResult.Retry();
     }
-    catch (Exception e) when (e is JsonException or CryptographicException or ArgumentException)
+    catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException
+                                or CryptographicException or ArgumentException or InvalidOperationException)
     {
+      // A timeout or a dropped answer may still have reached the phone, so it is not sent again: a
+      // second sound would break the buzz limit. Also our key or message being wrong: logged.
       logger.LogError("FCM send failed: {Type} {Message}", e.GetType().Name, e.Message);
       return e;
     }
@@ -116,8 +131,11 @@ public class FcmPushSender(
   {
     return error.Code switch
     {
-      // Removed app, expired token, or a token of another Firebase project: never valid again.
-      "UNREGISTERED" or "SENDER_ID_MISMATCH" => PushResult.Dead,
+      // Removed app or expired token: never valid again.
+      "UNREGISTERED" => PushResult.Dead,
+      // A token of another Firebase project. Fail rather than drop: with another landscape's Firebase
+      // settings every token would answer this, and dropping would cost everyone their pushes.
+      "SENDER_ID_MISMATCH" => null,
       // INVALID_ARGUMENT names the field. Only a bad token is the token's fault; a bad payload field
       // (message.data, message.android.TTL, ...) is ours, and must not cost anyone their pushes.
       "INVALID_ARGUMENT" => error.Fields.Contains("message.token") ? PushResult.Dead : null,
@@ -158,6 +176,9 @@ public class FcmPushSender(
         ["grant_type"] = "urn:ietf:params:oauth:grant-type:jwt-bearer",
         ["assertion"] = Assertion(sa, now),
       }));
+      // 4xx: Google refuses our key (revoked, deleted, clock skew), which retrying won't fix.
+      if ((int)response.StatusCode is >= 400 and < 500)
+        throw new InvalidOperationException($"Google OAuth refused the Firebase key: {(int)response.StatusCode}");
       if (!response.IsSuccessStatusCode)
         throw new HttpRequestException($"Google OAuth returned {(int)response.StatusCode}", null, response.StatusCode);
       var res = await response.Content.ReadFromJsonAsync<TokenRes>(Json)

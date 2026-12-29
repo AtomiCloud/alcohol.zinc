@@ -34,8 +34,8 @@ public record PushMessage(string Title, string Body, Dictionary<string, string> 
 public enum PushOutcome
 {
   Sent,
-  Dead, // The token is never valid again (app removed, signed out, another sender's, malformed): drop it.
-  Retry, // FCM could not take it now (busy, overloaded, its own error): send again later.
+  Dead, // The token is never valid again (app removed, signed out, malformed): drop it.
+  Retry, // FCM could not take it now (busy, overloaded, its own error, unreachable): send again later.
 }
 
 // What became of a push to one phone. RetryAfter: FCM's Retry-After, when it gave one.
@@ -130,6 +130,8 @@ public class DeviceService(IDeviceRepository repo, IPushSender sender, ILogger<D
             sent++;
             break;
           case PushOutcome.Retry:
+            logger.LogInformation("FCM could not take a push to a {Platform} device of UserId={UserId} now",
+              d.Record.Platform, userId);
             retry = true;
             if (result.RetryAfter is { } after && (retryAfter == null || after > retryAfter)) retryAfter = after;
             break;
