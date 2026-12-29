@@ -1,3 +1,10 @@
+## [1.73.4](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.73.3...v1.73.4) (2026-12-29)
+
+
+### 🐛 Bug Fixes 🐛
+
+* **error:** skip abstract problem classes in /error-info ([#171](https://github.com/AtomiCloud/alcohol.zinc/issues/171)) ([b221e1c](https://github.com/AtomiCloud/alcohol.zinc/commit/b221e1c732a5cf84ede1974ae017656169b503ca))
+
 ## [1.73.3](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.73.2...v1.73.3) (2026-12-29)
 
 
