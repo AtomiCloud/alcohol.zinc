@@ -125,9 +125,9 @@ public class StravaDoneNotifier(
       return;
     }
 
-    var phones = await devices.Push(userId, new PushMessage(title, body, data, PushTtl));
+    var report = await devices.Push(userId, new PushMessage(title, body, data, PushTtl));
     logger.LogInformation("Strava done push for HabitId={HabitId} reached {Phones} phones of UserId={UserId}",
-      change.Habit.HabitId, phones, userId);
+      change.Habit.HabitId, report.Phones, userId);
   }
 
   private static bool Quiet(DateTime local) => local.Hour >= 22 || local.Hour < 8;

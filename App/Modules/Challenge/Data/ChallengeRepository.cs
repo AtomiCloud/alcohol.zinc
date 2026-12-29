@@ -683,6 +683,23 @@ public class ChallengeRepository(MainDbContext db, ILogger<ChallengeRepository> 
     }
   }
 
+  public async Task<Result<Unit>> RetryPush(Guid id, DateTime notBeforeUtc)
+  {
+    try
+    {
+      var at = DateTime.SpecifyKind(notBeforeUtc, DateTimeKind.Utc);
+      await db.QuestPushes.Where(p => p.Id == id).ExecuteUpdateAsync(s => s
+        .SetProperty(p => p.NotBeforeUtc, at)
+        .SetProperty(p => p.Retries, p => p.Retries + 1));
+      return new Unit();
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "RetryPush failed for Id={Id}", id);
+      throw;
+    }
+  }
+
   public async Task<Result<Unit>> DelayPush(Guid id, DateTime notBeforeUtc)
   {
     try

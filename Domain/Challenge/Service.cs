@@ -772,14 +772,28 @@ public class ChallengeService(
     if (r.ChallengeId is { } id) data["challengeId"] = id.ToString();
     if (r.Date is { } date) data["date"] = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     var (title, body) = ChallengeTexts.Push(m.Title, m.Body);
-    var phones = await devices.Push(r.UserId, new PushMessage(title, body, data, PushTtl)
+    var report = await devices.Push(r.UserId, new PushMessage(title, body, data, PushTtl)
     {
       Silent = !decision.Buzz,
       ThreadId = r.ChallengeId?.ToString() ?? "quests",
       CollapseKey = $"{r.Kind}:{r.ChallengeId?.ToString() ?? r.Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}",
       Category = r.Kind == QuestPushKinds.StillOpen ? "QUEST_OPEN" : null,
     });
-    var buzzed = decision.Buzz && phones > 0;
+    if (report.Phones == 0)
+    {
+      // No phone took it. FCM busy: again later, until QuestPushRetry gives up. It is in the inbox
+      // either way, and counts toward no buzz limit.
+      if (report.Retry && QuestPushRetry.Next(nowUtc, push.Retries, report.RetryAfter) is { } next)
+      {
+        await repo.RetryPush(push.Id, next);
+        return NudgeDelivery.Held;
+      }
+
+      await repo.MarkPush(push.Id, QuestPushStatus.Undelivered, false, nowUtc);
+      return NudgeDelivery.Inbox;
+    }
+
+    var buzzed = decision.Buzz;
     await repo.MarkPush(push.Id, QuestPushStatus.Sent, buzzed, nowUtc);
     return buzzed ? NudgeDelivery.Push : NudgeDelivery.Inbox;
   }

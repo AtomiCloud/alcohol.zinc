@@ -24,7 +24,26 @@ public enum QuestPushStatus
 {
   Pending = 0,
   Sent = 1,
-  Dropped = 2,
+  Dropped = 2, // no longer applies
+  Undelivered = 3, // no phone took it: none registered, or FCM kept failing (QuestPushRetry)
+}
+
+// A push FCM could not take now waits and goes again: 1, 2, 4, 8, then 16 minutes later (longer
+// when FCM's Retry-After says so), then it is given up as Undelivered.
+public static class QuestPushRetry
+{
+  public const int MaxRetries = 5;
+  public static readonly TimeSpan First = TimeSpan.FromMinutes(1);
+  public static readonly TimeSpan Longest = TimeSpan.FromHours(1);
+
+  // When to try again after [retries] earlier retries, or null to give up.
+  public static DateTime? Next(DateTime nowUtc, int retries, TimeSpan? retryAfter)
+  {
+    if (retries >= MaxRetries) return null;
+    var wait = First * Math.Pow(2, retries);
+    if (retryAfter is { } after && after > wait) wait = after;
+    return nowUtc + (wait > Longest ? Longest : wait);
+  }
 }
 
 // One push waiting to go out (or sent). DedupeKey keeps one per subject, e.g. one "finished" per
@@ -47,6 +66,7 @@ public record QuestPushPrincipal
   public required QuestPushStatus Status { get; init; }
   public DateTime? SentAtUtc { get; init; }
   public bool Buzzed { get; init; }
+  public int Retries { get; init; } // times FCM could not take it (QuestPushRetry)
   public required QuestPushRecord Record { get; init; }
 }
 

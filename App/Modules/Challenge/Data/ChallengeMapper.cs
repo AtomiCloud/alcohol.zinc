@@ -189,6 +189,7 @@ public static class ChallengeMapper
     Status = (QuestPushStatus)data.Status,
     SentAtUtc = data.SentAtUtc is { } s ? DateTime.SpecifyKind(s, DateTimeKind.Utc) : null,
     Buzzed = data.Buzzed,
+    Retries = data.Retries,
     Record = data.ToRecord(),
   };
 }

@@ -439,6 +439,9 @@ namespace App.Migrations
                     b.Property<DateTime>("NotBeforeUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("Retries")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("SentAtUtc")
                         .HasColumnType("timestamp with time zone");
 
