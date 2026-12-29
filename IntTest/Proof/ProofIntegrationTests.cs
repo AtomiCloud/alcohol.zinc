@@ -159,33 +159,98 @@ public class ProofIntegrationTests : IAsyncLifetime
   private Task<HabitCheckData?> CheckOn(Guid habitId, DateOnly date) =>
     _db.HabitChecks.AsNoTracking().SingleOrDefaultAsync(c => c.HabitId == habitId && c.LocalDate == date);
 
-  // The Complete button, now routed through the manual plugin: done once, then 404 as before.
-  [SkippableFact]
-  public async Task CompleteHabit_ThroughManualPlugin_CompletesOnceThenNotCompletable()
+  // CompleteHabit reads the real clock: a user where it is about noon, far from the 23:59
+  // deadline. Etc/GMT signs are inverted (Etc/GMT-5 is UTC+5).
+  private async Task<(string UserId, DateOnly Today)> SeedUserAtNoon()
   {
-    Skip.If(_conn == null, SkipReason);
-    // CompleteHabit reads the real clock: put the user where it is about noon, far from the
-    // 23:59 deadline. Etc/GMT signs are inverted (Etc/GMT-5 is UTC+5).
     var nowUtc = DateTime.UtcNow;
     var offset = 12 - nowUtc.Hour;
     var userId = await SeedUser(offset == 0 ? "UTC" : $"Etc/GMT{(offset > 0 ? "-" : "+")}{Math.Abs(offset)}");
+    return (userId, DateOnly.FromDateTime(nowUtc.AddHours(offset)));
+  }
+
+  private HabitService Habits(params IProofPlugin[] plugins) =>
+    new(new HabitRepository(_db, NullLogger<HabitRepository>.Instance), null!, Checks.Service(_db),
+      Router(plugins), null!, NullLogger<HabitService>.Instance);
+
+  // The Complete button, routed through the manual plugin: done once, then the same day again.
+  [SkippableFact]
+  public async Task CompleteHabit_ThroughManualPlugin_CompletesOnceThenReturnsTheSameDay()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var (userId, today) = await SeedUserAtNoon();
     var habitId = await SeedHabit(userId);
     var versionId = await _db.HabitVersions.Where(v => v.HabitId == habitId).Select(v => v.Id).SingleAsync();
-    var checks = Checks.Service(_db);
-    var habits = new HabitService(new HabitRepository(_db, NullLogger<HabitRepository>.Instance), null!, checks,
-      Router(), null!, NullLogger<HabitService>.Instance);
+    var habits = Habits();
 
     var first = await habits.CompleteHabit(userId, versionId, "felt good");
     var second = await habits.CompleteHabit(userId, versionId, null);
     var stranger = await habits.CompleteHabit(await SeedUser(), versionId, null);
 
-    first.Get().Record.Status.Should().Be(ExecutionStatus.Completed);
-    first.Get().Record.Notes.Should().Be("felt good");
-    second.FailureOrDefault().Should().BeOfType<NotFoundException>();
+    first.Get().Execution.Record.Status.Should().Be(ExecutionStatus.Completed);
+    first.Get().Execution.Record.Notes.Should().Be("felt good");
+    first.Get().SettledBy.Should().Be(ManualProofPlugin.Key);
+    second.Get().Execution.Id.Should().Be(first.Get().Execution.Id);
+    second.Get().Execution.Record.Notes.Should().Be("felt good", "a repeat tap never rewrites the day");
     stranger.FailureOrDefault().Should().BeOfType<NotFoundException>();
-    var check = await CheckOn(habitId, DateOnly.FromDateTime(nowUtc.AddHours(offset)));
+    var check = await CheckOn(habitId, today);
     check!.Status.Should().Be(HabitCheckStatusData.Done);
     check.SettledBy.Should().Be(ManualProofPlugin.Key);
+  }
+
+  // The owner's bug: Strava completed the day while Today still showed it open. The tap that
+  // follows succeeds with Strava's execution instead of a 404. A paused habit still 404s.
+  [SkippableFact]
+  public async Task CompleteHabit_AfterStravaSettledTheDay_ReturnsThatExecution()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var (userId, today) = await SeedUserAtNoon();
+    var habitId = await SeedHabit(userId);
+    await Bind(habitId, "Run");
+    var versionId = await _db.HabitVersions.Where(v => v.HabitId == habitId).Select(v => v.Id).SingleAsync();
+    var run = new RunPlugin();
+    var now = DateTime.UtcNow;
+    var strava = (await Router(run).Route(Activity(userId, "Run", now.AddMinutes(-5)), now)).Get().Single();
+
+    var tap = await Habits(run).CompleteHabit(userId, versionId, "tapped");
+
+    tap.IsSuccess().Should().BeTrue();
+    tap.Get().Execution.Id.Should().Be(strava.Execution!.Id);
+    tap.Get().Execution.Record.Status.Should().Be(ExecutionStatus.Completed);
+    tap.Get().SettledBy.Should().Be("run");
+    var check = await CheckOn(habitId, today);
+    check!.SettledBy.Should().Be("run", "complete never re-settles a day");
+    (await _db.HabitEvidence.CountAsync(e => e.HabitId == habitId)).Should().Be(1);
+    (await Checks.Service(_db).Skip(userId, habitId, null, IntTest.Check.Checks.AnySkips)).FailureOrDefault()
+      .Should().BeOfType<CheckDayNotOpenException>("a done day can't be skipped")
+      .Which.Status.Should().Be(CheckStatus.Done);
+
+    var habit = await _db.Habits.SingleAsync(h => h.Id == habitId);
+    habit.Paused = true;
+    await _db.SaveChangesAsync();
+    (await Habits(run).CompleteHabit(userId, versionId, null)).FailureOrDefault()
+      .Should().BeOfType<NotFoundException>();
+  }
+
+  // A real skip records an execution: completing that day still refuses with the day's status
+  // instead of returning the skip as if it were done.
+  [SkippableFact]
+  public async Task CompleteHabit_AfterSkip_IsDayNotOpenAndKeepsTheSkip()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var (userId, today) = await SeedUserAtNoon();
+    var habitId = await SeedHabit(userId);
+    var versionId = await _db.HabitVersions.Where(v => v.HabitId == habitId).Select(v => v.Id).SingleAsync();
+    (await Checks.Service(_db).Skip(userId, habitId, "sick", IntTest.Check.Checks.AnySkips)).IsSuccess()
+      .Should().BeTrue();
+
+    var tap = await Habits().CompleteHabit(userId, versionId, null);
+
+    tap.FailureOrDefault().Should().BeOfType<CheckDayNotOpenException>()
+      .Which.Status.Should().Be(CheckStatus.Skipped);
+    var check = await CheckOn(habitId, today);
+    check!.Status.Should().Be(HabitCheckStatusData.Skipped);
+    check.ExecutionId.Should().NotBeNull("a real skip records an execution");
   }
 
   // A user-wide event (a Strava activity) proves only the user's habits bound to that plugin.

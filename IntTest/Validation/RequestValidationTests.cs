@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using App.Error.V1;
 using App.Modules.Charities.Data;
 using App.Modules.Check.Data;
 using App.Modules.Configurations.API.V1;
@@ -7,6 +8,7 @@ using App.Modules.Entitlement;
 using App.Modules.Habit.API.V1;
 using App.Modules.Habit.Data;
 using App.Modules.NfcTag.Data;
+using App.Modules.Proof.Data;
 using App.Modules.Protection;
 using App.Modules.System;
 using App.Modules.Users.Data;
@@ -17,6 +19,7 @@ using App.StartUp.Services.Auth;
 using CSharp_Result;
 using Domain.Configuration;
 using Domain.Habit;
+using Domain.Proof;
 using Domain.Subscription;
 using IntTest.Check;
 using IntTest.Penalty;
@@ -84,7 +87,10 @@ public class RequestValidationTests : IAsyncLifetime
   {
     var repo = new HabitRepository(_db, NullLogger<HabitRepository>.Instance);
     var entitlement = new EntitlementService(new AnyPlan(), repo, new FreezePolicy(), null!);
-    var service = new HabitService(repo, entitlement, Checks.Service(_db), null!,
+    var router = new ProofRouter(new ProofPluginRegistry([new ManualProofPlugin()]),
+      new ProofBindingRepository(_db, NullLogger<ProofBindingRepository>.Instance), Checks.Service(_db),
+      Checks.Setup(_db));
+    var service = new HabitService(repo, entitlement, Checks.Service(_db), router,
       new NfcTagRepository(_db, NullLogger<NfcTagRepository>.Instance), NullLogger<HabitService>.Instance);
     var options = new StaticOptionsMonitor<HabitOption>(new HabitOption());
     return new HabitController(service, null!, null!, null!, null!, null!,
@@ -187,6 +193,34 @@ public class RequestValidationTests : IAsyncLifetime
     (await _db.HabitChecks.AsNoTracking().Where(c => c.HabitId == version.HabitId).OrderBy(c => c.LocalDate)
         .Select(c => c.Status).ToListAsync())
       .Should().StartWith([HabitCheckStatusData.Missed, HabitCheckStatusData.Done]);
+  }
+
+  // Completing a day the user already skipped is still 404 (old apps match the status), now
+  // typed habit_day_not_open with the day's status. The skip stays.
+  [SkippableFact]
+  public async Task CompleteHabit_SkippedDay_Is404HabitDayNotOpen()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var (userId, _, _) = await SeedUser();
+    var created = await Habits(userId).Create(userId,
+      Habit(["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]));
+    var version = created.Result.Should().BeOfType<OkObjectResult>().Subject.Value
+      .Should().BeOfType<HabitVersionRes>().Subject;
+    var now = DateTime.UtcNow;
+    var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(now, TimeZoneInfo.FindSystemTimeZoneById(Tz)));
+    _db.HabitChecks.Add(new HabitCheckData
+    {
+      HabitId = version.HabitId, LocalDate = today, Timezone = Tz, OpensAtUtc = now.AddHours(-1),
+      DeadlineUtc = now.AddHours(1), Status = HabitCheckStatusData.Skipped, SettledBy = "manual"
+    });
+    await _db.SaveChangesAsync();
+
+    var controller = Habits(userId);
+    Status(await controller.CompleteHabit(userId, version.Id, new CompleteHabitReq(null))).Should().Be(404);
+    var problem = controller.HttpContext.Items["DomainProblemContext"].Should().BeOfType<HabitDayNotOpen>().Subject;
+    problem.DayStatus.Should().Be("skipped");
+    (await _db.HabitChecks.AsNoTracking().SingleAsync(c => c.HabitId == version.HabitId && c.LocalDate == today))
+      .Status.Should().Be(HabitCheckStatusData.Skipped);
   }
 
   // ---- POST / PUT Habit: weekdays ----

@@ -94,25 +94,32 @@ public class HabitService(
       .ThenAwait(order => repo.SetOrder(userId, order).Then(_ => order, Errors.MapNone));
   }
 
-  public async Task<Result<HabitExecutionPrincipal>> CompleteHabit(string userId, Guid habitVersionId, string? notes)
+  public async Task<Result<CompletedHabit>> CompleteHabit(string userId, Guid habitVersionId, string? notes)
   {
     var hv = (HabitVersionPrincipal?)await repo.GetVersion(habitVersionId);
     if (hv == null) return NotCompletable(habitVersionId);
 
     // The app, widget and NFC tap complete through the manual proof plugin.
+    var now = DateTime.UtcNow;
     var routed = await proofRouter.Route(new ProofEvent
     {
       PluginKey = ManualProofPlugin.Key,
       UserId = userId,
       HabitId = hv.HabitId,
       ExternalId = Guid.NewGuid().ToString(),
-      OccurredAtUtc = DateTime.UtcNow,
+      OccurredAtUtc = now,
       Notes = notes
     });
     if (routed.IsFailure()) return routed.FailureOrDefault();
-    var execution = routed.Get().SingleOrDefault()?.Execution;
-    if (execution == null) return NotCompletable(habitVersionId);
-    return execution;
+    if (routed.Get().SingleOrDefault()?.Execution is { } execution)
+      return new CompletedHabit(execution, ManualProofPlugin.Key);
+
+    // Nothing was open: a day another proof (or an earlier tap) already completed is a success.
+    var day = await checkService.SettledAt(userId, hv.HabitId, now);
+    if (day.IsFailure()) return day.FailureOrDefault();
+    return day.Get() is { Check.Record.Status: CheckStatus.Done, Execution: { } settled } done
+      ? new CompletedHabit(settled, done.Check.Record.SettledBy)
+      : new CheckDayNotOpenException(day.Get()?.Check.Record.Status);
   }
 
   public async Task<Result<HabitExecutionPrincipal>> SkipHabit(string userId, Guid habitVersionId, string? notes,
@@ -123,12 +130,8 @@ public class HabitService(
 
     var quota = await entitlementService.SkipQuota(userId);
     if (quota.IsFailure()) return quota.FailureOrDefault();
-    var skipped = await checkService.Skip(userId, hv.HabitId, notes,
+    return await checkService.Skip(userId, hv.HabitId, notes,
       new SkipQuota(quota.Get(), month.MonthStart, month.MonthEnd));
-    if (skipped.IsFailure()) return skipped.FailureOrDefault();
-    var execution = skipped.Get();
-    if (execution == null) return NotCompletable(habitVersionId);
-    return execution;
   }
 
   public async Task<Result<CheckPrincipal>> UndoCompletion(string userId, Guid habitVersionId, DateOnly? localDate,

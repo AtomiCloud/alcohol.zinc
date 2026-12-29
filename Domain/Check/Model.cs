@@ -25,6 +25,9 @@ public record CheckRecord
   public Guid? ExecutionId { get; init; }
 }
 
+// A settled day (any status but Pending), with the execution it recorded, if any.
+public record SettledDay(CheckPrincipal Check, Habit.HabitExecutionPrincipal? Execution);
+
 public record CheckPrincipal
 {
   public required Guid Id { get; init; }
@@ -99,6 +102,15 @@ public class CheckDayLockedException(DateOnly localDate)
   : Exception($"The day {localDate:yyyy-MM-dd} has settled and can no longer change")
 {
   public DateOnly LocalDate { get; } = localDate;
+}
+
+// Nothing of the habit is open to complete or skip now. Status is the day that covers now when it
+// already settled (Done, Missed, Skipped, Frozen or Vacation); null when no day covers now
+// (unscheduled, or over).
+public class CheckDayNotOpenException(CheckStatus? status)
+  : Exception($"No day of this habit is open now (day status {status?.ToString() ?? "none"})")
+{
+  public CheckStatus? Status { get; } = status;
 }
 
 // The user tried to undo a check that wasn't completed by a tap in the app. SettledBy is

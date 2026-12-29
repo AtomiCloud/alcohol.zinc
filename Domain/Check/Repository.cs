@@ -26,6 +26,7 @@ public interface ICheckRepository
   Task<Result<List<CheckPrincipal>>> ListForDate(List<Guid> habitIds, DateOnly localDate);
   Task<Result<List<CheckPrincipal>>> ListCovering(Guid habitId, DateTime atUtc);
   Task<Result<CheckPrincipal?>> Get(Guid id);
+  Task<Result<HabitExecutionPrincipal?>> GetExecution(Guid executionId);
   Task<Result<CheckPrincipal?>> Get(Guid habitId, DateOnly localDate);
 
   Task<Result<bool>> UpdatePendingWindow(Guid id, string timezone, DateTime opensAtUtc, DateTime deadlineUtc);
