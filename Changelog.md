@@ -1,3 +1,10 @@
+## [1.72.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.71.0...v1.72.0) (2026-12-29)
+
+
+### ✨ Features ✨
+
+* complete is idempotent for a day already done ([#164](https://github.com/AtomiCloud/alcohol.zinc/issues/164)) ([79d9e01](https://github.com/AtomiCloud/alcohol.zinc/commit/79d9e012268ac892b7ff02ed70d7f7bbd61591c5))
+
 ## [1.71.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.70.0...v1.71.0) (2026-12-28)
 
 
