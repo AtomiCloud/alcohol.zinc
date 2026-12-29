@@ -134,7 +134,7 @@ public class HabitController(
   {
     var result = await this.GuardAsync(userId)
       .ThenAwait(_ => service.CompleteHabit(userId, habitVersionId, req.Notes))
-      .Then(execution => execution.ToRes(), Errors.MapNone);
+      .Then(done => done.Execution.ToRes() with { SettledBy = done.SettledBy }, Errors.MapNone);
 
     return this.ReturnResult(result);
   }

@@ -26,6 +26,11 @@ public interface ICheckService
   // Report does. Null when that moment's day is settled, unscheduled, or over (past grace).
   Task<Result<CheckPrincipal?>> PendingCheckAt(string userId, Guid habitId, DateTime atUtc, DateTime? nowUtc = null);
 
+  // The user's check covering atUtc when it is settled as Done, by any proof. Null when that
+  // moment's day is open, missed, skipped, frozen or on vacation. NotFound like Report for a
+  // habit that isn't the user's, enabled and unpaused.
+  Task<Result<DoneCheck?>> DoneAt(string userId, Guid habitId, DateTime atUtc);
+
   // Skips the check that is open now, within the user's monthly skips. Null when there is none to skip.
   Task<Result<HabitExecutionPrincipal?>> Skip(string userId, Guid habitId, string? notes, SkipQuota quota,
     DateTime? nowUtc = null);

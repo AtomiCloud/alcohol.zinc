@@ -245,6 +245,21 @@ public class CheckService(
     return check == null || now > check.Record.DeadlineUtc + settlePolicy.WaitFor(habit.ProofKey) ? null : check;
   }
 
+  public async Task<Result<DoneCheck?>> DoneAt(string userId, Guid habitId, DateTime atUtc)
+  {
+    var habit = ((List<SchedulableHabit>)await repo.ListSchedulableHabits(userId, [habitId])).FirstOrDefault();
+    if (habit == null)
+      return new NotFoundException("Habit not found or not enabled", typeof(HabitPrincipal), habitId.ToString());
+
+    var done = ((List<CheckPrincipal>)await repo.ListCovering(habitId, atUtc))
+      .Where(c => c.Record is { Status: CheckStatus.Done, ExecutionId: not null })
+      .OrderByDescending(c => c.Record.LocalDate)
+      .FirstOrDefault();
+    if (done == null) return (DoneCheck?)null;
+    var execution = (HabitExecutionPrincipal?)await repo.GetExecution(done.Record.ExecutionId!.Value);
+    return execution == null ? null : new DoneCheck(done, execution);
+  }
+
   public async Task<Result<HabitExecutionPrincipal?>> Skip(string userId, Guid habitId, string? notes,
     SkipQuota quota, DateTime? nowUtc = null)
   {

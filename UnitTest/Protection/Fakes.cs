@@ -121,6 +121,8 @@ public sealed class FakeCheckService : ICheckService
     => throw new NotImplementedException();
   public Task<Result<CheckPrincipal?>> PendingCheckAt(string userId, Guid habitId, DateTime atUtc, DateTime? nowUtc = null)
     => throw new NotImplementedException();
+  public Task<Result<DoneCheck?>> DoneAt(string userId, Guid habitId, DateTime atUtc)
+    => throw new NotImplementedException();
 }
 
 // ---------------------------------------------------------------------------

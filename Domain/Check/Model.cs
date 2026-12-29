@@ -25,6 +25,9 @@ public record CheckRecord
   public Guid? ExecutionId { get; init; }
 }
 
+// A day already settled as Done, with the execution it recorded.
+public record DoneCheck(CheckPrincipal Check, Habit.HabitExecutionPrincipal Execution);
+
 public record CheckPrincipal
 {
   public required Guid Id { get; init; }

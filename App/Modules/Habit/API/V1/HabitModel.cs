@@ -84,7 +84,8 @@ public record HabitExecutionRes(
     string Status,           // one of: "succeeded", "failed", "vacation", "skip", "frozen"
     string? CompletedAt,     // When completed (if applicable)
     string? Notes,           // Optional notes
-    bool PaymentProcessed    // Penalty payment status
+    bool PaymentProcessed,   // Penalty payment status
+    string? SettledBy = null // Complete only: the proof that completed the day ("manual", "strava", "nfc", ...)
 );
 
 // A habit's check of one local day.

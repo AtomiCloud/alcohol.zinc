@@ -16,7 +16,10 @@ public interface IHabitService
   Task<Result<Unit?>> Delete(Guid habitId, string userId);
   // Moves the listed habits to the top in the given order; returns the user's final order.
   Task<Result<List<Guid>>> Reorder(string userId, List<Guid> habitIds);
-  Task<Result<HabitExecutionPrincipal>> CompleteHabit(string userId, Guid habitVersionId, string? notes);
+  // Idempotent: a day already Done (by any proof) returns its execution and who settled it.
+  // NotFound when the habit isn't the user's, enabled and unpaused, or its day is open to
+  // nothing (unscheduled, or settled another way: skipped, frozen, missed, vacation).
+  Task<Result<CompletedHabit>> CompleteHabit(string userId, Guid habitVersionId, string? notes);
   // month: the user's local month, which the monthly skip limit counts in.
   Task<Result<HabitExecutionPrincipal>> SkipHabit(string userId, Guid habitVersionId, string? notes,
     Allowance.UserMonthWindow month);

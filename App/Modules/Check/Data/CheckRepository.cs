@@ -188,6 +188,20 @@ public class CheckRepository(MainDbContext db, ILogger<CheckRepository> logger) 
     }
   }
 
+  public async Task<Result<HabitExecutionPrincipal?>> GetExecution(Guid executionId)
+  {
+    try
+    {
+      var data = await db.HabitExecutions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == executionId);
+      return data?.ToPrincipal();
+    }
+    catch (Exception e)
+    {
+      logger.LogError(e, "GetExecution failed for ExecutionId={ExecutionId}", executionId);
+      throw;
+    }
+  }
+
   public async Task<Result<CheckPrincipal?>> Get(Guid habitId, DateOnly localDate)
   {
     try

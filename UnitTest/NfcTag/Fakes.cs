@@ -91,7 +91,7 @@ public sealed class FakeHabitService : IHabitService
 
   public Task<Result<List<Guid>>> Reorder(string userId, List<Guid> habitIds) => throw new NotImplementedException();
 
-  public Task<Result<HabitExecutionPrincipal>> CompleteHabit(string userId, Guid habitId, string? notes) =>
+  public Task<Result<CompletedHabit>> CompleteHabit(string userId, Guid habitId, string? notes) =>
     throw new NotImplementedException();
 
   public Task<Result<HabitExecutionPrincipal>> SkipHabit(string userId, Guid habitVersionId, string? notes,

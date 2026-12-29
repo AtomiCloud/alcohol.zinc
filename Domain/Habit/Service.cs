@@ -94,25 +94,32 @@ public class HabitService(
       .ThenAwait(order => repo.SetOrder(userId, order).Then(_ => order, Errors.MapNone));
   }
 
-  public async Task<Result<HabitExecutionPrincipal>> CompleteHabit(string userId, Guid habitVersionId, string? notes)
+  public async Task<Result<CompletedHabit>> CompleteHabit(string userId, Guid habitVersionId, string? notes)
   {
     var hv = (HabitVersionPrincipal?)await repo.GetVersion(habitVersionId);
     if (hv == null) return NotCompletable(habitVersionId);
 
     // The app, widget and NFC tap complete through the manual proof plugin.
+    var now = DateTime.UtcNow;
     var routed = await proofRouter.Route(new ProofEvent
     {
       PluginKey = ManualProofPlugin.Key,
       UserId = userId,
       HabitId = hv.HabitId,
       ExternalId = Guid.NewGuid().ToString(),
-      OccurredAtUtc = DateTime.UtcNow,
+      OccurredAtUtc = now,
       Notes = notes
     });
     if (routed.IsFailure()) return routed.FailureOrDefault();
-    var execution = routed.Get().SingleOrDefault()?.Execution;
-    if (execution == null) return NotCompletable(habitVersionId);
-    return execution;
+    if (routed.Get().SingleOrDefault()?.Execution is { } execution)
+      return new CompletedHabit(execution, ManualProofPlugin.Key);
+
+    // Nothing was open: a day another proof (or an earlier tap) already completed is a success.
+    var done = await checkService.DoneAt(userId, hv.HabitId, now);
+    if (done.IsFailure()) return done.FailureOrDefault();
+    return done.Get() is { } d
+      ? new CompletedHabit(d.Execution, d.Check.Record.SettledBy ?? ManualProofPlugin.Key)
+      : NotCompletable(habitVersionId);
   }
 
   public async Task<Result<HabitExecutionPrincipal>> SkipHabit(string userId, Guid habitVersionId, string? notes,

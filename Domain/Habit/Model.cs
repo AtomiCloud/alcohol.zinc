@@ -82,6 +82,9 @@ namespace Domain.Habit
         public required HabitExecutionRecord Record { get; init; }
     }
 
+    // A completed day and the proof that settled it ("manual", "strava", ...).
+    public record CompletedHabit(HabitExecutionPrincipal Execution, string SettledBy);
+
     public record HabitExecution
     {
         public required HabitExecutionPrincipal Principal { get; init; }
