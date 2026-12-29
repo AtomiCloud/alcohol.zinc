@@ -202,7 +202,8 @@ public class PenaltyIntegrationTests : IAsyncLifetime
     var monday = new DateTime(2026, 1, 5, 2, 0, 0, DateTimeKind.Utc); // 10:00 Monday in Singapore
     (await checks.OpenUpcoming(monday)).IsSuccess().Should().BeTrue();
     (await checks.Report(userId, original.HabitId, Checks.Manual(monday), monday)).Get().Should().BeNull();
-    (await checks.Skip(userId, original.HabitId, null, IntTest.Check.Checks.AnySkips, monday)).Get().Should().BeNull();
+    (await checks.Skip(userId, original.HabitId, null, IntTest.Check.Checks.AnySkips, monday)).FailureOrDefault()
+      .Should().BeOfType<Domain.Check.CheckDayNotOpenException>();
     (await checks.CloseDue(monday.AddDays(2))).Get().Should().Be(0);
     (await _db.HabitChecks.AsNoTracking().SingleAsync(x => x.HabitId == original.HabitId))
       .SettledBy.Should().Be("adopted");

@@ -245,22 +245,27 @@ public class CheckService(
     return check == null || now > check.Record.DeadlineUtc + settlePolicy.WaitFor(habit.ProofKey) ? null : check;
   }
 
-  public async Task<Result<DoneCheck?>> DoneAt(string userId, Guid habitId, DateTime atUtc)
+  public async Task<Result<SettledDay?>> SettledAt(string userId, Guid habitId, DateTime atUtc)
   {
     var habit = ((List<SchedulableHabit>)await repo.ListSchedulableHabits(userId, [habitId])).FirstOrDefault();
     if (habit == null)
       return new NotFoundException("Habit not found or not enabled", typeof(HabitPrincipal), habitId.ToString());
 
-    var done = ((List<CheckPrincipal>)await repo.ListCovering(habitId, atUtc))
-      .Where(c => c.Record is { Status: CheckStatus.Done, ExecutionId: not null })
-      .OrderByDescending(c => c.Record.LocalDate)
-      .FirstOrDefault();
-    if (done == null) return (DoneCheck?)null;
-    var execution = (HabitExecutionPrincipal?)await repo.GetExecution(done.Record.ExecutionId!.Value);
-    return execution == null ? null : new DoneCheck(done, execution);
+    var settled = await LatestSettled(habitId, atUtc);
+    if (settled == null) return (SettledDay?)null;
+    var execution = settled.Record.ExecutionId is { } id
+      ? (HabitExecutionPrincipal?)await repo.GetExecution(id)
+      : null;
+    return new SettledDay(settled, execution);
   }
 
-  public async Task<Result<HabitExecutionPrincipal?>> Skip(string userId, Guid habitId, string? notes,
+  private async Task<CheckPrincipal?> LatestSettled(Guid habitId, DateTime atUtc) =>
+    ((List<CheckPrincipal>)await repo.ListCovering(habitId, atUtc))
+    .Where(c => c.Record.Status != CheckStatus.Pending)
+    .OrderByDescending(c => c.Record.LocalDate)
+    .FirstOrDefault();
+
+  public async Task<Result<HabitExecutionPrincipal>> Skip(string userId, Guid habitId, string? notes,
     SkipQuota quota, DateTime? nowUtc = null)
   {
     var now = nowUtc ?? DateTime.UtcNow;
@@ -269,7 +274,7 @@ public class CheckService(
       return new NotFoundException("Habit not found or not enabled", typeof(HabitPrincipal), habitId.ToString());
 
     var check = await OpenCheckAt(habit, now);
-    if (check == null) return (HabitExecutionPrincipal?)null;
+    if (check == null) return new CheckDayNotOpenException((await LatestSettled(habitId, now))?.Record.Status);
 
     var settled = await repo.Settle(new SettleCheck
     {
@@ -284,7 +289,8 @@ public class CheckService(
     });
     if (settled.IsFailure()) return settled.FailureOrDefault(); // e.g. the month's skips are used up
     var outcome = settled.Get();
-    if (outcome is not { Adopted: false }) return (HabitExecutionPrincipal?)null;
+    if (outcome is not { Adopted: false }) // another request settled it first
+      return new CheckDayNotOpenException((await LatestSettled(habitId, now))?.Record.Status);
     await Observe(habit.UserId, habitId, check.Record.LocalDate, CheckStatus.Skipped, now);
     return outcome.Execution;
   }

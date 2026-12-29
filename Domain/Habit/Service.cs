@@ -115,11 +115,11 @@ public class HabitService(
       return new CompletedHabit(execution, ManualProofPlugin.Key);
 
     // Nothing was open: a day another proof (or an earlier tap) already completed is a success.
-    var done = await checkService.DoneAt(userId, hv.HabitId, now);
-    if (done.IsFailure()) return done.FailureOrDefault();
-    return done.Get() is { } d
-      ? new CompletedHabit(d.Execution, d.Check.Record.SettledBy ?? ManualProofPlugin.Key)
-      : NotCompletable(habitVersionId);
+    var day = await checkService.SettledAt(userId, hv.HabitId, now);
+    if (day.IsFailure()) return day.FailureOrDefault();
+    return day.Get() is { Check.Record.Status: CheckStatus.Done, Execution: { } settled } done
+      ? new CompletedHabit(settled, done.Check.Record.SettledBy ?? ManualProofPlugin.Key)
+      : new CheckDayNotOpenException(day.Get()?.Check.Record.Status);
   }
 
   public async Task<Result<HabitExecutionPrincipal>> SkipHabit(string userId, Guid habitVersionId, string? notes,
@@ -130,12 +130,8 @@ public class HabitService(
 
     var quota = await entitlementService.SkipQuota(userId);
     if (quota.IsFailure()) return quota.FailureOrDefault();
-    var skipped = await checkService.Skip(userId, hv.HabitId, notes,
+    return await checkService.Skip(userId, hv.HabitId, notes,
       new SkipQuota(quota.Get(), month.MonthStart, month.MonthEnd));
-    if (skipped.IsFailure()) return skipped.FailureOrDefault();
-    var execution = skipped.Get();
-    if (execution == null) return NotCompletable(habitVersionId);
-    return execution;
   }
 
   public async Task<Result<CheckPrincipal>> UndoCompletion(string userId, Guid habitVersionId, DateOnly? localDate,

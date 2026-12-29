@@ -26,13 +26,14 @@ public interface ICheckService
   // Report does. Null when that moment's day is settled, unscheduled, or over (past grace).
   Task<Result<CheckPrincipal?>> PendingCheckAt(string userId, Guid habitId, DateTime atUtc, DateTime? nowUtc = null);
 
-  // The user's check covering atUtc when it is settled as Done, by any proof. Null when that
-  // moment's day is open, missed, skipped, frozen or on vacation. NotFound like Report for a
-  // habit that isn't the user's, enabled and unpaused.
-  Task<Result<DoneCheck?>> DoneAt(string userId, Guid habitId, DateTime atUtc);
+  // The user's check covering atUtc when it has settled (any status but Pending), with its
+  // execution. Null when that moment's day is still open or no day covers it. NotFound like
+  // Report for a habit that isn't the user's, enabled and unpaused.
+  Task<Result<SettledDay?>> SettledAt(string userId, Guid habitId, DateTime atUtc);
 
-  // Skips the check that is open now, within the user's monthly skips. Null when there is none to skip.
-  Task<Result<HabitExecutionPrincipal?>> Skip(string userId, Guid habitId, string? notes, SkipQuota quota,
+  // Skips the check that is open now, within the user's monthly skips. CheckDayNotOpenException
+  // when there is none to skip (already settled, a repeat skip included, or no day covers now).
+  Task<Result<HabitExecutionPrincipal>> Skip(string userId, Guid habitId, string? notes, SkipQuota quota,
     DateTime? nowUtc = null);
 
   // Undoes a completion tapped in the app: the check of localDate (default: the user's today) is

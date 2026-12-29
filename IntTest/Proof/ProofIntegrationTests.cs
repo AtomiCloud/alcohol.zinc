@@ -221,6 +221,9 @@ public class ProofIntegrationTests : IAsyncLifetime
     var check = await CheckOn(habitId, today);
     check!.SettledBy.Should().Be("run", "complete never re-settles a day");
     (await _db.HabitEvidence.CountAsync(e => e.HabitId == habitId)).Should().Be(1);
+    (await Checks.Service(_db).Skip(userId, habitId, null, IntTest.Check.Checks.AnySkips)).FailureOrDefault()
+      .Should().BeOfType<CheckDayNotOpenException>("a done day can't be skipped")
+      .Which.Status.Should().Be(CheckStatus.Done);
 
     var habit = await _db.Habits.SingleAsync(h => h.Id == habitId);
     habit.Paused = true;

@@ -73,6 +73,8 @@ public class AtomiControllerBase(IAuthHelper h) : ControllerBase
         new StravaDayLocked(sdl.LocalDate.ToString("yyyy-MM-dd"))),
       Domain.Check.CheckDayLockedException cdl => this.Error(HttpStatusCode.Conflict,
         new HabitDayLocked(cdl.LocalDate.ToString("yyyy-MM-dd"))),
+      Domain.Check.CheckDayNotOpenException dno => this.Error(HttpStatusCode.NotFound,
+        new HabitDayNotOpen(dno.Status?.ToString().ToLowerInvariant())),
       Domain.Check.CheckNotUndoableException cnu => this.Error(HttpStatusCode.Conflict,
         new CompletionNotUndoable(cnu.Status.ToString().ToLowerInvariant(), cnu.SettledBy)),
       FriendRequestException fre => fre.Error switch
