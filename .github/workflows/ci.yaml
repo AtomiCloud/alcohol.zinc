@@ -54,3 +54,6 @@ jobs:
     with:
       atomi_platform: alcohol
       atomi_service: zinc
+  api:
+    name: API Check
+    uses: ./.github/workflows/⚡reusable-api-check.yaml
