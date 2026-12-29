@@ -8,6 +8,23 @@ namespace App.StartUp.Services;
 
 public static class SwaggerService
 {
+  // Everything that shapes the API document: controllers, versioning and swagger. Shared by the
+  // server and SwaggerHostFactory, so CI's API check reads the same document the server serves.
+  public static IServiceCollection AddApiDocumentService(this IServiceCollection services, AuthOption auth)
+  {
+    services.AddControllers();
+    services.AddEndpointsApiExplorer();
+    services.AddApiVersioning(options =>
+      {
+        options.ReportApiVersions = true;
+      })
+      .AddApiExplorer(options =>
+      {
+        options.GroupNameFormat = "'v'VVV";
+      });
+    return services.AddSwaggerService(auth);
+  }
+
   public static IServiceCollection AddSwaggerService(this IServiceCollection services, AuthOption auth)
   {
     services.AddTransient<IConfigureOptions<SwaggerGenOptions>, ConfigureSwaggerOptions>();

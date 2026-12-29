@@ -92,19 +92,7 @@ public class Server(
 
     services.AddProblemDetailsService(errorPortal.CurrentValue, app.CurrentValue)
       .AddValidatorsFromAssembly(Assembly.GetExecutingAssembly());
-    services.AddControllers();
-
-    services.AddEndpointsApiExplorer();
-    services.AddApiVersioning(options =>
-      {
-        options.ReportApiVersions = true;
-      })
-      .AddApiExplorer(options =>
-      {
-        options.GroupNameFormat = "'v'VVV";
-      });
-
-    services.AddSwaggerService(auth.CurrentValue);
+    services.AddApiDocumentService(auth.CurrentValue);
 
     // Http Client
     services.AddHttpClientService(http.CurrentValue);

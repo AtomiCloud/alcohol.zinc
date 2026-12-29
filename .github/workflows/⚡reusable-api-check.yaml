@@ -1,0 +1,57 @@
+name: API Check
+
+on:
+  workflow_call:
+
+jobs:
+  breaking:
+    name: Breaking Changes
+    runs-on: ubuntu-22.04
+    steps:
+      # Setup
+      - uses: AtomiCloud/actions.setup-nix@v4
+        with:
+          namespacelabs: 'false'
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # The API document of this commit and of where it branched from main, written by
+      # SwaggerHostFactory (no config, secrets or database needed). Zinc's API changes must be
+      # additive: old apps keep calling it.
+      - name: Write API documents
+        id: docs
+        # Inline, not scripts/ci/*.sh: commits to main must be signed via the API,
+        # which cannot set a new file's executable bit.
+        shell: nix develop .#ci -c bash -eo pipefail {0}
+        run: |
+          # In the workspace: the oasdiff action runs in a container that sees only the workspace.
+          out="$PWD/.api"
+          mkdir -p "$out"
+          doc() {
+            (cd "$1" && dotnet tool restore >/dev/null && dotnet build App/App.csproj -c Release -o "$RUNNER_TEMP/$2" -v q \
+              && dotnet swagger tofile --output "$out/$2.json" "$RUNNER_TEMP/$2/App.dll" v1)
+          }
+          doc . head
+          base="$(git merge-base HEAD origin/main)"
+          if [ "$base" = "$(git rev-parse HEAD)" ]; then
+            echo "This commit is on main: nothing to compare."
+            exit 0
+          fi
+          git worktree add -q "$RUNNER_TEMP/base-src" "$base"
+          if ! grep -rqs "class SwaggerHostFactory" "$RUNNER_TEMP/base-src/App"; then
+            echo "The branch point predates SwaggerHostFactory: nothing to compare."
+            exit 0
+          fi
+          doc "$RUNNER_TEMP/base-src" base
+          echo "compare=true" >>"$GITHUB_OUTPUT"
+
+      - name: Check for breaking changes
+        if: steps.docs.outputs.compare == 'true'
+        uses: oasdiff/oasdiff-action/breaking@3fe3c9d05cf99c7b9e85983096bba7cfada9d1d9 # v0.2.8
+        with:
+          base: .api/base.json
+          revision: .api/head.json
+          fail-on: ERR
+          review: 'false'
+          github-token: ''

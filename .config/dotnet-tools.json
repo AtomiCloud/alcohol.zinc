@@ -9,6 +9,11 @@
     "dotnet-outdated-tool": {
       "version": "4.6.0",
       "commands": ["dotnet-outdated"]
+    },
+    "swashbuckle.aspnetcore.cli": {
+      "version": "6.5.0",
+      "commands": ["swagger"],
+      "rollForward": true
     }
   }
 }
