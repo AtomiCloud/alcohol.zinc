@@ -1,3 +1,11 @@
+## [1.73.2](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.73.1...v1.73.2) (2026-12-29)
+
+
+### 🐛 Bug Fixes 🐛
+
+* **quest:** name a quest after its task when the host gives no name ([#168](https://github.com/AtomiCloud/alcohol.zinc/issues/168)) ([5c60e10](https://github.com/AtomiCloud/alcohol.zinc/commit/5c60e10fe91fcb8a1aa4652a0c76cbb11ba746aa))
+* **push:** one worker per push, and the buzz limit decided under the person's lock ([#167](https://github.com/AtomiCloud/alcohol.zinc/issues/167)) ([8476774](https://github.com/AtomiCloud/alcohol.zinc/commit/8476774f9f3fbbd9aa33effb241d47a8a62aaabc))
+
 ## [1.73.1](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.73.0...v1.73.1) (2026-12-29)
 
 
