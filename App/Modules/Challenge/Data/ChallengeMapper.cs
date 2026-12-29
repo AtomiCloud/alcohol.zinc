@@ -190,6 +190,7 @@ public static class ChallengeMapper
     SentAtUtc = data.SentAtUtc is { } s ? DateTime.SpecifyKind(s, DateTimeKind.Utc) : null,
     Buzzed = data.Buzzed,
     Retries = data.Retries,
+    ClaimToken = data.ClaimToken,
     Record = data.ToRecord(),
   };
 }

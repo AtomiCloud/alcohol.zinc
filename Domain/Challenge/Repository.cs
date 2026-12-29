@@ -88,15 +88,28 @@ public interface IChallengeRepository
   Task<Result<List<ChallengeAskPrincipal>>> ListAsks(string toUserId, DateTime nowUtc);
   Task<Result<bool>> SetAskStatus(Guid askId, string toUserId, AskStatus status);
 
-  // Adds the push unless one with its DedupeKey exists (null then).
-  Task<Result<QuestPushPrincipal?>> EnqueuePush(QuestPushRecord record);
-  Task<Result<List<QuestPushPrincipal>>> ListDuePushes(DateTime nowUtc, int limit);
+  // Adds the push unless one with its DedupeKey exists (null then). claimAtUtc: the caller sends it
+  // now, so it is claimed for this worker from the start (ClaimDuePushes).
+  Task<Result<QuestPushPrincipal?>> EnqueuePush(QuestPushRecord record, DateTime? claimAtUtc = null);
 
-  // FCM could not take it: count the retry and wait until notBeforeUtc.
-  Task<Result<Unit>> RetryPush(Guid id, DateTime notBeforeUtc);
-  Task<Result<List<DateTime>>> ListBuzzes(string userId, DateTime sinceUtc);
-  Task<Result<Unit>> MarkPush(Guid id, QuestPushStatus status, bool buzzed, DateTime atUtc);
-  Task<Result<Unit>> DelayPush(Guid id, DateTime notBeforeUtc);
+  // Claims up to [limit] due pushes for this worker for a short lease: no other worker (another pod)
+  // gets them, and a worker that dies loses them when the lease ends. Each claim has its own token
+  // (ClaimToken), and the writes below change a push only while that claim still holds.
+  Task<Result<List<QuestPushPrincipal>>> ClaimDuePushes(DateTime nowUtc, int limit);
+
+  // Decides a claimed push under the person's lock, from their other buzzes since [sinceUtc]. A buzz
+  // is reserved at once (Buzzed, SentAtUtc now) and the lease renewed for the send, so a push decided
+  // meanwhile counts it; a hold waits until WaitUntilUtc and frees the claim. Send false, WaitUntilUtc
+  // null: not this worker's to send now. Either the lock was busy (it goes again when the lease ends)
+  // or another worker took the claim over after the lease ran out (that worker sends it).
+  Task<Result<PushDecision>> DecidePush(QuestPushPrincipal push, DateTime nowUtc, DateTime sinceUtc,
+    Func<IReadOnlyCollection<DateTime>, PushDecision> decide);
+
+  // FCM could not take it: count the retry, free its buzz and claim, and wait until notBeforeUtc.
+  Task<Result<Unit>> RetryPush(QuestPushPrincipal push, DateTime notBeforeUtc);
+
+  // Its final status (frees the claim); buzzed: a phone got a sounding push.
+  Task<Result<Unit>> MarkPush(QuestPushPrincipal push, QuestPushStatus status, bool buzzed, DateTime atUtc);
 
   // Profile timezones of the given users (missing when they have none).
   Task<Result<Dictionary<string, string>>> ListTimezones(List<string> userIds);

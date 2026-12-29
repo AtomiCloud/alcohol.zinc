@@ -177,6 +177,8 @@ public class QuestPushData
   public int Status { get; set; }
   public bool Buzzed { get; set; }
   public int Retries { get; set; }
+  public DateTime? ClaimedUntilUtc { get; set; } // a worker is sending it until then
+  public Guid? ClaimToken { get; set; } // which claim that is; a worker whose claim was taken over writes nothing
   public DateTime? SentAtUtc { get; set; }
   public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
