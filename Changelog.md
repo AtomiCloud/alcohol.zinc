@@ -1,3 +1,10 @@
+## [1.73.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.72.0...v1.73.0) (2026-12-29)
+
+
+### ✨ Features ✨
+
+* public feature flag for friend quests ([#165](https://github.com/AtomiCloud/alcohol.zinc/issues/165)) ([87e2bb2](https://github.com/AtomiCloud/alcohol.zinc/commit/87e2bb2972e72ba3445c54f0c4f08f76ee750b53))
+
 ## [1.72.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.71.0...v1.72.0) (2026-12-29)
 
 
