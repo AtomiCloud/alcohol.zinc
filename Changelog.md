@@ -1,3 +1,10 @@
+## [1.73.3](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.73.2...v1.73.3) (2026-12-29)
+
+
+### 🐛 Bug Fixes 🐛
+
+* **error:** give FileTooLarge its own file_too_large id ([#170](https://github.com/AtomiCloud/alcohol.zinc/issues/170)) ([8a8a7ef](https://github.com/AtomiCloud/alcohol.zinc/commit/8a8a7ef61d3397ee22233a814357a048619a59f8))
+
 ## [1.73.2](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.73.1...v1.73.2) (2026-12-29)
 
 
