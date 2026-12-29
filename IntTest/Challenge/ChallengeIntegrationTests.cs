@@ -117,24 +117,54 @@ public class ChallengeIntegrationTests : IAsyncLifetime
     public DateTime Clock { get; set; }
     public bool Enabled => true;
 
-    public Task<Result<PushResult>> Send(string token, PushMessage message)
+    // Set: the next send of a PauseKind push stops inside FCM (Paused completes) until Resume completes.
+    public TaskCompletionSource? Resume { get; set; }
+    public string? PauseKind { get; set; }
+    public TaskCompletionSource Paused { get; private set; } = new();
+
+    // Pauses the next PauseKind send until the returned gate completes; awaits Paused for it.
+    public TaskCompletionSource PauseNext(string kind)
     {
-      if (BusyTokens.Contains(token))
+      (Resume, PauseKind, Paused) = (new TaskCompletionSource(), kind, new TaskCompletionSource());
+      return Resume;
+    }
+
+    public async Task<Result<PushResult>> Send(string token, PushMessage message)
+    {
+      TaskCompletionSource? resume = null, paused = null;
+      lock (Sent)
+        if (Resume is { } r && message.Data["kind"] == PauseKind)
+          (resume, paused, Resume) = (r, Paused, null);
+      if (resume != null)
       {
-        Busy.Add((token, message.Data["kind"], Clock));
-        return Task.FromResult<Result<PushResult>>(PushResult.Retry());
+        paused!.SetResult();
+        await resume.Task;
       }
 
-      Sent.Add((token, message, Clock));
-      return Task.FromResult<Result<PushResult>>(PushResult.Sent);
+      lock (Sent)
+      {
+        if (BusyTokens.Contains(token))
+        {
+          Busy.Add((token, message.Data["kind"], Clock));
+          return PushResult.Retry();
+        }
+
+        Sent.Add((token, message, Clock));
+        return PushResult.Sent;
+      }
     }
   }
 
   private InboxService Inbox() => new(new InboxRepository(_db, NullLogger<InboxRepository>.Instance));
 
-  private ChallengeService Quests() => new(new ChallengeRepository(_db, NullLogger<ChallengeRepository>.Instance),
-    new FriendRepository(_db, NullLogger<FriendRepository>.Instance), new Plan(_pro), _proofs, Checks.Settle, Inbox(),
-    new DeviceService(new DeviceRepository(_db, NullLogger<DeviceRepository>.Instance), _pushes,
+  private ChallengeService Quests() => QuestsOn(_db);
+
+  // The quest service on its own database connection: a second worker (another pod).
+  private ChallengeService QuestsOn(MainDbContext db) => new(
+    new ChallengeRepository(db, NullLogger<ChallengeRepository>.Instance),
+    new FriendRepository(db, NullLogger<FriendRepository>.Instance), new Plan(_pro), _proofs, Checks.Settle,
+    new InboxService(new InboxRepository(db, NullLogger<InboxRepository>.Instance)),
+    new DeviceService(new DeviceRepository(db, NullLogger<DeviceRepository>.Instance), _pushes,
       NullLogger<DeviceService>.Instance), NullLogger<ChallengeService>.Instance);
 
   // The real check service, telling quests about each check-in (as DI wires it).
@@ -406,6 +436,157 @@ public class ChallengeIntegrationTests : IAsyncLifetime
   }
 
   [SkippableFact]
+  public async Task Pushes_TwoWorkersAtOnce_SendEachPushOnce_AndNeverPastThreeBuzzes()
+  {
+    Skip.If(_conn == null, SkipReason);
+    foreach (var u in new[] { "mia", "ana" }) await User(u);
+    var id = await Create("mia");
+    await Join("ana", await Link("mia", id));
+    await Day(SgAt(2, 0, 5));
+    var now = SgAt(2, 14);
+    // Ana had 2 buzzes today; 2 more pushes that buzz are due now.
+    foreach (var at in new[] { SgAt(2, 9), SgAt(2, 11, 30) })
+      _db.QuestPushes.Add(new QuestPushData
+      {
+        UserId = "ana", Kind = QuestPushKinds.Ended, ChallengeId = id, Timezone = Sg, DedupeKey = $"earlier:{at:O}",
+        NotBeforeUtc = at, Status = (int)QuestPushStatus.Sent, Buzzed = true, SentAtUtc = at,
+      });
+    await _db.SaveChangesAsync();
+    var repo = new ChallengeRepository(_db, NullLogger<ChallengeRepository>.Instance);
+    foreach (var key in new[] { "a", "b" })
+      (await repo.EnqueuePush(new QuestPushRecord
+      {
+        UserId = "ana", Kind = QuestPushKinds.EndsSoon, ChallengeId = id, Timezone = Sg, DedupeKey = $"due:{key}",
+        NotBeforeUtc = now,
+      })).Get().Should().NotBeNull();
+    _pushes.Sent.Clear();
+    _pushes.Clock = now;
+
+    // Worker A takes the due pushes and stops inside FCM with the first one: the day's 3rd buzz.
+    var gate = _pushes.PauseNext("quest_ends_soon");
+    await using var dbA = PenaltyIntegrationTests.NewContext(_conn!);
+    var workerA = QuestsOn(dbA).Tick(now);
+    await _pushes.Paused.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+    // Meanwhile worker B ticks (another pod) and Mia nudges Ana. B must not send A's pushes again,
+    // and the nudge must see A's buzz: it arrives silently.
+    await using var dbB = PenaltyIntegrationTests.NewContext(_conn!);
+    (await QuestsOn(dbB).Tick(now)).IsSuccess().Should().BeTrue();
+    _pushes.Sent.Should().NotContain(p => p.Message.Data["kind"] == "quest_ends_soon", "worker A holds both");
+    (await QuestsOn(dbB).Nudge("mia", id, "ana", now)).Get().Should().Be(NudgeDelivery.Inbox);
+
+    gate.SetResult();
+    (await workerA.WaitAsync(TimeSpan.FromSeconds(30))).IsSuccess().Should().BeTrue();
+
+    var ana = _pushes.Sent.Where(p => p.Token == "token-ana").Select(p => p.Message).ToList();
+    ana.Select(m => m.Data["kind"]).Should().BeEquivalentTo(["quest_ends_soon", "quest_ends_soon", "quest_nudge"],
+      "each push once");
+    ana.Count(m => !m.Silent).Should().Be(1, "only the 3rd buzz of the day sounds");
+    (await _db.QuestPushes.AsNoTracking().CountAsync(p => p.UserId == "ana" && p.Buzzed)).Should().Be(3);
+  }
+
+  [SkippableFact]
+  public async Task Pushes_LeaseTakenOver_TheFirstWorkerSendsNothingMore()
+  {
+    Skip.If(_conn == null, SkipReason);
+    foreach (var u in new[] { "mia", "ana" }) await User(u);
+    var id = await Create("mia");
+    await Join("ana", await Link("mia", id));
+    await Day(SgAt(2, 0, 5));
+    var now = SgAt(2, 14);
+    // Ana had her 3 buzzes today, so both due pushes go out at once, silently: "first", then "second".
+    foreach (var at in new[] { SgAt(2, 8), SgAt(2, 10), SgAt(2, 12) })
+      _db.QuestPushes.Add(new QuestPushData
+      {
+        UserId = "ana", Kind = QuestPushKinds.Ended, ChallengeId = id, Timezone = Sg, DedupeKey = $"earlier:{at:O}",
+        NotBeforeUtc = at, Status = (int)QuestPushStatus.Sent, Buzzed = true, SentAtUtc = at,
+      });
+    await _db.SaveChangesAsync();
+    var repo = new ChallengeRepository(_db, NullLogger<ChallengeRepository>.Instance);
+    foreach (var (key, at) in new[] { ("first", now.AddMinutes(-1)), ("second", now) })
+      (await repo.EnqueuePush(new QuestPushRecord
+      {
+        UserId = "ana", Kind = QuestPushKinds.EndsSoon, ChallengeId = id, Timezone = Sg, DedupeKey = key,
+        NotBeforeUtc = at,
+      })).Get().Should().NotBeNull();
+    _pushes.Sent.Clear();
+    _pushes.Clock = now;
+
+    // Worker A claims both and is slow inside FCM with the first, so its claim on the second runs out.
+    var gateA = _pushes.PauseNext("quest_ends_soon");
+    await using var dbA = PenaltyIntegrationTests.NewContext(_conn!);
+    var workerA = QuestsOn(dbA).Tick(now);
+    await _pushes.Paused.Task.WaitAsync(TimeSpan.FromSeconds(30));
+    await _db.QuestPushes.Where(p => p.DedupeKey == "second")
+      .ExecuteUpdateAsync(s => s.SetProperty(p => p.ClaimedUntilUtc, now.AddMinutes(-1)));
+
+    // Worker B (another pod) takes the second over and is inside FCM with it when A gets FCM's answer.
+    // A must leave the second to B.
+    var gateB = _pushes.PauseNext("quest_ends_soon");
+    await using var dbB = PenaltyIntegrationTests.NewContext(_conn!);
+    var workerB = QuestsOn(dbB).Tick(now);
+    await _pushes.Paused.Task.WaitAsync(TimeSpan.FromSeconds(30));
+    gateA.SetResult();
+    (await workerA.WaitAsync(TimeSpan.FromSeconds(30))).IsSuccess().Should().BeTrue();
+    gateB.SetResult();
+    (await workerB.WaitAsync(TimeSpan.FromSeconds(30))).IsSuccess().Should().BeTrue();
+
+    _pushes.Sent.Count(p => p.Token == "token-ana").Should().Be(2, "each push once");
+    (await _db.QuestPushes.AsNoTracking().Where(p => p.DedupeKey == "first" || p.DedupeKey == "second")
+        .Select(p => p.Status).ToListAsync())
+      .Should().Equal((int)QuestPushStatus.Sent, (int)QuestPushStatus.Sent);
+  }
+
+  [SkippableFact]
+  public async Task Pushes_DecidedAtTheSameTime_TheSecondWaitsForTheFirstsBuzz()
+  {
+    Skip.If(_conn == null, SkipReason);
+    foreach (var u in new[] { "mia", "ana" }) await User(u);
+    var id = await Create("mia");
+    await Join("ana", await Link("mia", id));
+    var now = SgAt(2, 14);
+    var since = now.AddHours(-26);
+    // Ana had 2 buzzes today: only one more may sound.
+    foreach (var at in new[] { SgAt(2, 9), SgAt(2, 11, 30) })
+      _db.QuestPushes.Add(new QuestPushData
+      {
+        UserId = "ana", Kind = QuestPushKinds.Ended, ChallengeId = id, Timezone = Sg, DedupeKey = $"earlier:{at:O}",
+        NotBeforeUtc = at, Status = (int)QuestPushStatus.Sent, Buzzed = true, SentAtUtc = at,
+      });
+    await _db.SaveChangesAsync();
+    await using var dbA = PenaltyIntegrationTests.NewContext(_conn!);
+    await using var dbB = PenaltyIntegrationTests.NewContext(_conn!);
+    var repoA = new ChallengeRepository(dbA, NullLogger<ChallengeRepository>.Instance);
+    var repoB = new ChallengeRepository(dbB, NullLogger<ChallengeRepository>.Instance);
+    var pushA = (await repoA.EnqueuePush(Due("a"), now)).Get()!;
+    var pushB = (await repoB.EnqueuePush(Due("b"), now)).Get()!;
+    var tz = CheckWindow.Resolve(Sg);
+
+    // A is still deciding when B starts: B must wait for A's choice, then see its buzz.
+    var inside = new TaskCompletionSource();
+    var gate = new TaskCompletionSource();
+    var decideA = Task.Run(() => repoA.DecidePush(pushA, now, since, buzzes =>
+    {
+      inside.SetResult();
+      gate.Task.Wait(TimeSpan.FromSeconds(30));
+      return BuzzRules.Decide(now, tz, true, buzzes);
+    }));
+    await inside.Task.WaitAsync(TimeSpan.FromSeconds(30));
+    var decideB = repoB.DecidePush(pushB, now, since, buzzes => BuzzRules.Decide(now, tz, true, buzzes));
+    await Task.Delay(500);
+    gate.SetResult();
+
+    (await decideA).Get().Should().Be(new PushDecision(true, true, null));
+    (await decideB).Get().Should().Be(new PushDecision(true, false, null), "A took the day's last buzz");
+
+    QuestPushRecord Due(string key) => new()
+    {
+      UserId = "ana", Kind = QuestPushKinds.EndsSoon, ChallengeId = id, Timezone = Sg, DedupeKey = $"due:{key}",
+      NotBeforeUtc = now,
+    };
+  }
+
+  [SkippableFact]
   public async Task Pushes_FcmBusy_TriedAgainLater_ThenGivenUp_WithoutCountingABuzz()
   {
     Skip.If(_conn == null, SkipReason);
@@ -440,8 +621,9 @@ public class ChallengeIntegrationTests : IAsyncLifetime
     var given = await _db.QuestPushes.AsNoTracking()
       .SingleAsync(p => p.Kind == QuestPushKinds.Nudge && p.Status != (int)QuestPushStatus.Sent);
     (given.Status, given.Retries, given.Buzzed).Should().Be(((int)QuestPushStatus.Undelivered, 5, false));
-    (await new ChallengeRepository(_db, NullLogger<ChallengeRepository>.Instance).ListBuzzes("ana", SgAt(3, 0)))
-      .Get().Should().BeEmpty();
+    var dayThree = SgAt(3, 0);
+    (await _db.QuestPushes.AsNoTracking().AnyAsync(p => p.UserId == "ana" && p.Buzzed && p.SentAtUtc >= dayThree))
+      .Should().BeFalse();
 
     List<DateTime> BusyNudges() =>
       _pushes.Busy.Where(b => b.Token == "token-ana" && b.Kind == "quest_nudge").Select(b => b.At).ToList();
