@@ -5,7 +5,7 @@ namespace App.Modules.Challenge.API.V1;
 public record UserRefRes(string UserId, string Username);
 
 public record CreateChallengeReq(
-  string Name,
+  string? Name,          // null or blank: named after its task, cut to fit (ChallengeRules.DefaultName)
   string? Cover,         // a habit picture key, as on a personal habit
   string Habit,          // any habit name the host types, like a personal habit
   decimal? GoalAmount,   // with GoalUnit, or both null
