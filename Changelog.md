@@ -1,3 +1,10 @@
+## [1.75.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.74.0...v1.75.0) (2026-12-30)
+
+
+### ✨ Features ✨
+
+* switch to turn money stakes off (Stakes:Enabled) ([#173](https://github.com/AtomiCloud/alcohol.zinc/issues/173)) ([92bee04](https://github.com/AtomiCloud/alcohol.zinc/commit/92bee04947219d3200efa43e0194bea5f11ee27b))
+
 ## [1.74.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.73.4...v1.74.0) (2026-12-30)
 
 
