@@ -1,3 +1,10 @@
+## [1.74.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.73.4...v1.74.0) (2026-12-30)
+
+
+### ✨ Features ✨
+
+* **quest:** link preview says when a quest is full ([#172](https://github.com/AtomiCloud/alcohol.zinc/issues/172)) ([0f77a36](https://github.com/AtomiCloud/alcohol.zinc/commit/0f77a36da9ac5aacbe7380b098126cae95ccae33))
+
 ## [1.73.4](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.73.3...v1.73.4) (2026-12-29)
 
 
