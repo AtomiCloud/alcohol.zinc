@@ -1,0 +1,5 @@
+# Read by the API breaking-change check (⚡reusable-api-check.yaml).
+# Zinc's clients ignore response fields they don't know, so a new response field is additive.
+# Swashbuckle marks every schema additionalProperties: false, which makes oasdiff call it an
+# error; levels.txt lowers only those two checks. Every other break still fails.
+severity-levels: levels.txt

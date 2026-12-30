@@ -46,17 +46,6 @@ jobs:
           doc "$RUNNER_TEMP/base-src" base
           echo "compare=true" >>"$GITHUB_OUTPUT"
 
-      # Swashbuckle marks every schema `additionalProperties: false`, which makes oasdiff count any
-      # new response field as breaking. Zinc's clients ignore fields they don't know, so new
-      # fields are additive; removing or retyping one is still caught.
-      - name: Allow added fields
-        if: steps.docs.outputs.compare == 'true'
-        run: |
-          for f in .api/base.json .api/head.json; do
-            jq 'walk(if type == "object" and .additionalProperties == false then del(.additionalProperties) else . end)' \
-              "$f" >"$f.tmp" && mv "$f.tmp" "$f"
-          done
-
       - name: Check for breaking changes
         if: steps.docs.outputs.compare == 'true'
         uses: oasdiff/oasdiff-action/breaking@3fe3c9d05cf99c7b9e85983096bba7cfada9d1d9 # v0.2.8
@@ -64,5 +53,7 @@ jobs:
           base: .api/base.json
           revision: .api/head.json
           fail-on: ERR
+          # Only new response fields are allowed: see .github/oasdiff/levels.txt.
+          config: .github/oasdiff/config.yaml
           review: 'false'
           github-token: ''
