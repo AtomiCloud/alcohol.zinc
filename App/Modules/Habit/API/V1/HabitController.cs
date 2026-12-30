@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.Mime;
 using App.Error.V1;
 using App.Modules.Common;
+using App.StartUp.Options;
 using App.StartUp.Registry;
 using App.StartUp.Services.Auth;
 using App.Utility;
@@ -12,6 +13,7 @@ using Domain.Exceptions;
 using Domain.Habit;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace App.Modules.Habit.API.V1;
 
@@ -31,9 +33,41 @@ public class HabitController(
     SearchHabitQueryValidator searchHabitQueryValidator,
     SearchHabitExecutionQueryValidator searchHabitExecutionQueryValidator,
     SearchOverviewQueryValidator searchOverviewQueryValidator,
-    ReorderHabitsReqValidator reorderHabitsReqValidator
+    ReorderHabitsReqValidator reorderHabitsReqValidator,
+    IOptionsMonitor<StakeOption> stakes
 ) : AtomiControllerBase(authHelper)
 {
+  private static InvalidRequestException StakesOff(string field) =>
+    new(field, "Money stakes are switched off.");
+
+  // With money stakes off, a new habit can't have a money stake or a charity.
+  private Task<Result<HabitVersionRecord>> CreateRecord(CreateHabitReq req)
+  {
+    var next = req.ToVersionRecord();
+    Result<HabitVersionRecord> r = stakes.CurrentValue.Enabled ? next
+      : next.Stake.Amount != 0 ? StakesOff("Stake")
+      : next.CharityId != null ? StakesOff("CharityId")
+      : next;
+    return Task.FromResult(r);
+  }
+
+  // A missing stake keeps the stored stake and charity. With money stakes off, an update may keep
+  // them (sent unchanged or left out) but not add or change them, so old staked habits stay
+  // editable and keep their stake for when stakes are switched on again.
+  private async Task<Result<HabitVersionRecord>> UpdateRecord(string userId, Guid id, UpdateHabitReq req)
+  {
+    var next = req.ToVersionRecord();
+    if (req.Stake != null && stakes.CurrentValue.Enabled) return next;
+    var current = (HabitVersionPrincipal?)await service.GetCurrentHabitVersion(userId, id);
+    // Unknown or not the user's: the update itself answers 404.
+    if (current == null) return next;
+    if (req.Stake == null)
+      return next with { Stake = current.Record.Stake, CharityId = current.Record.CharityId };
+    if (next.Stake.Amount != current.Record.Stake.Amount) return StakesOff("Stake");
+    if (next.CharityId != current.Record.CharityId) return StakesOff("CharityId");
+    return next with { Stake = current.Record.Stake };
+  }
+
   [Authorize, HttpGet("{userId}")]
   public async Task<ActionResult<List<HabitVersionRes>>> SearchHabits(string userId, [FromQuery] SearchHabitQuery query)
   {
@@ -61,7 +95,8 @@ public class HabitController(
   {
     var result = await this.GuardAsync(userId)
       .ThenAwait(_ => createHabitReqValidator.ValidateAsyncResult(req, "Invalid CreateHabitReq"))
-      .ThenAwait(_ => service.Create(userId, req.ToVersionRecord(), req.RoutineId,
+      .ThenAwait(_ => this.CreateRecord(req))
+      .ThenAwait(record => service.Create(userId, record, req.RoutineId,
         HabitReqRules.NormalizePictureKey(req.PictureKey)))
       .ThenAwait(h => WithPicture(userId, h))
       .Then(h => h!, Errors.MapNone);
@@ -74,7 +109,8 @@ public class HabitController(
   {
     var result = await this.GuardAsync(userId)
         .ThenAwait(_ => updateHabitReqValidator.ValidateAsyncResult(req, "Invalid UpdateHabitReq"))
-        .ThenAwait(validReq => service.Update(userId, id, validReq.ToVersionRecord(), req.Enabled,
+        .ThenAwait(validReq => this.UpdateRecord(userId, id, validReq))
+        .ThenAwait(record => service.Update(userId, id, record, req.Enabled,
           HabitReqRules.NormalizePictureKey(req.PictureKey)))
         .ThenAwait(h => WithPicture(userId, h));
 

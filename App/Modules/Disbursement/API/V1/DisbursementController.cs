@@ -23,6 +23,7 @@ namespace App.Modules.Disbursement.API.V1;
 public class DisbursementController(
   IDisbursementService service,
   IOptionsMonitor<DisbursementOption> options,
+  IOptionsMonitor<StakeOption> stakes,
   IAuthHelper h) : AtomiControllerBase(h)
 {
   public record RunDisbursementRes(int Completed);
@@ -30,6 +31,10 @@ public class DisbursementController(
   [HttpPost("run")]
   public async Task<ActionResult<RunDisbursementRes>> Run()
   {
+    // Paying charities is part of money stakes: refused while they are switched off.
+    if (!stakes.CurrentValue.Enabled)
+      return this.ReturnResult<RunDisbursementRes>(
+        new Domain.Exceptions.InvalidRequestException("stakes", "Money stakes are switched off."));
     var opt = options.CurrentValue;
     var donor = new DonorIdentity
     {

@@ -74,7 +74,8 @@ public static class HabitMapper
             DaysOfWeek = req.DaysOfWeek.Select(HabitReqRules.CanonicalDay).Distinct().ToArray(),
             HabitTime = req.HabitTime?.ToTime(),
             NotificationTime = req.NotificationTime?.ToTime(),
-            Stake = new Money(decimal.Parse(req.Stake, CultureInfo.InvariantCulture), Currency.FromCode("USD")),
+            // A missing stake is filled from the stored version by the controller.
+            Stake = new Money(decimal.Parse(req.Stake ?? "0", CultureInfo.InvariantCulture), Currency.FromCode("USD")),
             Ratio = 1.0m,  // Fixed at 100% - all stake goes to charity
             Timezone = req.Timezone
         };

@@ -98,8 +98,12 @@ public static class Checks
   // The plans as shipped in App/Config/settings.yaml (free/pro/ultimate, starter freezes 0/3/5).
   public static readonly SubscriptionOption ShippedOptions = LoadShipped();
 
-  public static readonly ISubscriptionPlanProvider Plans =
-    new SubscriptionPlanProvider(new StaticOptionsMonitor<SubscriptionOption>(ShippedOptions));
+  public static readonly ISubscriptionPlanProvider Plans = PlansWith(stakes: true);
+
+  // The shipped plans with money stakes switched on or off (Stakes:Enabled).
+  public static ISubscriptionPlanProvider PlansWith(bool stakes) =>
+    new SubscriptionPlanProvider(new StaticOptionsMonitor<SubscriptionOption>(ShippedOptions),
+      new StaticOptionsMonitor<StakeOption>(new StakeOption { Enabled = stakes }));
 
   private static SubscriptionOption LoadShipped()
   {

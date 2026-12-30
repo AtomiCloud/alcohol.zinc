@@ -157,7 +157,7 @@ public class ConsentPurposeTests
   }
 
   private static PaymentController Controller(PaymentCustomer? customer, string signedIn)
-    => new(new PaymentService(new FakeRepo(customer), new RecordingGateway()), null!, null!, null!, null!, null!, null!)
+    => new(new PaymentService(new FakeRepo(customer), new RecordingGateway()), null!, null!, null!, null!, null!, null!, null!)
     {
       ControllerContext = new ControllerContext
       {

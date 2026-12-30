@@ -17,6 +17,7 @@ using IntTest.Check;
 using IntTest.Notification;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NodaMoney;
@@ -150,7 +151,7 @@ public class PenaltyIntegrationTests : IAsyncLifetime
     var service = new HabitService(new HabitRepository(_db, NullLogger<HabitRepository>.Instance),
       null!, null!, null!, null!, NullLogger<HabitService>.Instance);
     var controller = new App.Modules.Habit.API.V1.HabitController(service, null!, null!, null!, null!,
-      null!, null!, null!, new(), new(), new(), new())
+      null!, null!, null!, new(), new(), new(), new(), TestStakes.On)
     {
       ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
       {
@@ -755,5 +756,32 @@ public class PenaltyIntegrationTests : IAsyncLifetime
       .Should().Be(3);
     (await check.CharityBalances.AsNoTracking().SingleAsync(b => b.CharityId == charityId && b.Currency == "USD"))
       .AccruedCents.Should().Be(300, "every charged penalty is credited exactly once");
+  }
+
+  // Money stakes switched off: the charge worker charges nothing and the penalty waits, Pending.
+  // Switched on again, the same worker charges it as before.
+  [SkippableFact]
+  public async Task StakesOff_ChargeWorkerChargesNothing_UntilSwitchedOn()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var (userId, charityId) = await SeedUserAndCharity();
+    var executionId = await SeedExecution(userId, charityId);
+    (await Repo(_db).EnqueuePending(PendingRecord(executionId, userId, charityId, 500))).Get().Should().BeTrue();
+    var payment = StubPaymentService.Succeeds("pi_on");
+    var provider = new ServiceCollection()
+      .AddScoped<IPenaltyService>(_ => Service(Repo(NewContext(_conn!)), payment))
+      .BuildServiceProvider();
+    async Task<PenaltyStatus> Status() =>
+      (PenaltyStatus)(await _db.Penalties.AsNoTracking().SingleAsync(p => p.UserId == userId)).Status;
+
+    var off = await App.Modules.Penalty.PenaltyProcessorHostedService.RunOnce(provider, new StakeOption { Enabled = false });
+    off.Get().Should().Be(0);
+    payment.ExistingIntentIdArgs.Should().BeEmpty("no card is charged while stakes are off");
+    (await Status()).Should().Be(PenaltyStatus.Pending);
+
+    var on = await App.Modules.Penalty.PenaltyProcessorHostedService.RunOnce(provider, new StakeOption { Enabled = true });
+    on.Get().Should().Be(1);
+    payment.ExistingIntentIdArgs.Should().ContainSingle();
+    (await Status()).Should().Be(PenaltyStatus.Charged);
   }
 }

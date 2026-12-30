@@ -5,15 +5,18 @@ using App.Error;
 using App.Error.V1;
 using App.Modules.Common;
 using App.Modules.Payment.Airwallex;
+using App.StartUp.Options;
 using App.StartUp.Registry;
 using App.StartUp.Services.Auth;
 using App.Utility;
 using Asp.Versioning;
 using CSharp_Result;
+using Domain.Exceptions;
 using Domain.Notification;
 using Domain.Payment;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace App.Modules.Payment.API.V1;
 
@@ -28,9 +31,15 @@ public class PaymentController(
   AirwallexWebhookService webhookService,
   IAuthManagement authManagement,
   IEmailNotifier notifier,
+  IOptionsMonitor<StakeOption> stakes,
   IAuthHelper authHelper
 ) : AtomiControllerBase(authHelper)
 {
+  // Charging a card directly is part of money stakes: refused while they are switched off.
+  private Task<Result<Unit>> StakesOn() => Task.FromResult<Result<Unit>>(stakes.CurrentValue.Enabled
+    ? new Unit()
+    : new InvalidRequestException("stakes", "Money stakes are switched off."));
+
   // 1. PUT /api/v1/payment/{userId}/customers
   [Authorize, HttpPut("{userId}/customers")]
   public async Task<ActionResult<CreateCustomerRes>> CreateCustomer(string userId)
@@ -112,6 +121,7 @@ public class PaymentController(
   )
   {
     var result = await this.GuardAsync(userId)
+      .ThenAwait(_ => this.StakesOn())
       .ThenAwait(_ => createPaymentIntentReqValidator.ValidateAsyncResult(req, "Invalid CreatePaymentIntentReq"))
       .ThenAwait(r => service.CreatePaymentIntentAsync(userId, r.ToDomain(userId)))
       .Then(x => x.ToRes(), Errors.MapNone);
@@ -128,6 +138,7 @@ public class PaymentController(
   )
   {
     var result = await this.GuardAsync(userId)
+      .ThenAwait(_ => this.StakesOn())
       .ThenAwait(_ => confirmPaymentIntentReqValidator.ValidateAsyncResult(req, "Invalid ConfirmPaymentIntentReq"))
       .ThenAwait(r => service.ConfirmPaymentIntentAsync(userId, intentId, r.ToDomain(userId, intentId)))
       .Then(x => x.ToConfirmRes(), Errors.MapNone);

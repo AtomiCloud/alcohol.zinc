@@ -10,6 +10,7 @@ using Domain.Disbursement;
 using Domain.Penalty;
 using IntTest.Penalty;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NodaMoney;
 
@@ -279,5 +280,34 @@ public class DisbursementIntegrationTests : IAsyncLifetime
     // A second pass has nothing left to do.
     await using var c2 = NewContext(_conn!);
     ((int)await Service(Repo(c2), gw).ProcessPending(Donor, 0, 100)).Should().Be(0);
+  }
+
+  // Money stakes switched off: the payout worker pays no charity and charged money stays unpaid.
+  // Switched on again, the same worker pays it out as before.
+  [SkippableFact]
+  public async Task StakesOff_PayoutWorkerPaysNothing_UntilSwitchedOn()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var (userId, charityId) = await SeedUserAndCharity();
+    var penaltyId = await SeedChargedPenalty(userId, charityId, 700);
+    var gateway = StubDonationGateway.Succeeds("don_on");
+    var provider = new ServiceCollection()
+      .AddScoped<IDisbursementService>(_ => Service(Repo(NewContext(_conn!)), gateway))
+      .BuildServiceProvider();
+    var opt = new DisbursementOption();
+    Task<Guid?> Stamped() => _db.Penalties.AsNoTracking().Where(p => p.Id == penaltyId)
+      .Select(p => p.DisbursementId).SingleAsync();
+
+    var off = await App.Modules.Disbursement.DisbursementHostedService.RunOnce(provider, opt,
+      new StakeOption { Enabled = false });
+    off.Get().Should().Be(0);
+    gateway.CreateCalls.Should().BeEmpty("no charity is paid while stakes are off");
+    (await Stamped()).Should().BeNull();
+
+    var on = await App.Modules.Disbursement.DisbursementHostedService.RunOnce(provider, opt,
+      new StakeOption { Enabled = true });
+    on.Get().Should().Be(1);
+    gateway.CreateCalls.Should().ContainSingle();
+    (await Stamped()).Should().NotBeNull();
   }
 }

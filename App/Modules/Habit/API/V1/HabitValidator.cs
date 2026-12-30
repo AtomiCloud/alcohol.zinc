@@ -60,8 +60,9 @@ public class UpdateHabitReqValidator : AbstractValidator<UpdateHabitReq>
         RuleFor(x => x.HabitTime)
             .NullableTimeValid();
 
-        RuleFor(x => x.Stake)
-            .StakeValid(options);
+        RuleFor(x => x.Stake!)
+            .StakeValid(options)
+            .When(x => x.Stake != null);
 
         RuleFor(x => x.CharityId)
             .Must(id => id is { } g && g != Guid.Empty)

@@ -160,7 +160,7 @@ public class PlanLimitTests : IAsyncLifetime
 
   private SubscriptionService Plans() => new(
     new SubscriptionRepository(_db, NullLogger<SubscriptionRepository>.Instance),
-    new SubscriptionPlanProvider(new StaticOptionsMonitor<SubscriptionOption>(Shipped)));
+    Checks.Plans);
 
   private EntitlementService Entitlement() => new(Plans(),
     new HabitRepository(_db, NullLogger<HabitRepository>.Instance), new FreezePolicy(), null!);

@@ -356,3 +356,7 @@ Subscription:
 Quest:
   LinkBase: https://t.lazytax.club/c/
   Enabled: false
+# Money stakes: charge on a miss and pay the charity. Off: no charge, no payout, and habits
+# can't gain or change a money stake (stored ones are kept). Apps and argon read it via GET Feature.
+Stakes:
+  Enabled: false

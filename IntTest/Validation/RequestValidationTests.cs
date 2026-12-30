@@ -7,6 +7,7 @@ using App.Modules.Configurations.Data;
 using App.Modules.Entitlement;
 using App.Modules.Habit.API.V1;
 using App.Modules.Habit.Data;
+using App.Modules.HabitVersion.Data;
 using App.Modules.NfcTag.Data;
 using App.Modules.Proof.Data;
 using App.Modules.Protection;
@@ -83,7 +84,7 @@ public class RequestValidationTests : IAsyncLifetime
     }
   };
 
-  private HabitController Habits(string userId)
+  private HabitController Habits(string userId, bool stakes = true)
   {
     var repo = new HabitRepository(_db, NullLogger<HabitRepository>.Instance);
     var entitlement = new EntitlementService(new AnyPlan(), repo, new FreezePolicy(), null!);
@@ -94,7 +95,8 @@ public class RequestValidationTests : IAsyncLifetime
       new NfcTagRepository(_db, NullLogger<NfcTagRepository>.Instance), NullLogger<HabitService>.Instance);
     var options = new StaticOptionsMonitor<HabitOption>(new HabitOption());
     return new HabitController(service, null!, null!, null!, null!, null!,
-      new CreateHabitReqValidator(options), new UpdateHabitReqValidator(options), new(), new(), new(), new())
+      new CreateHabitReqValidator(options), new UpdateHabitReqValidator(options), new(), new(), new(), new(),
+      stakes ? TestStakes.On : TestStakes.Off)
     {
       ControllerContext = SignedIn(userId)
     };
@@ -369,6 +371,72 @@ public class RequestValidationTests : IAsyncLifetime
     Status(update).Should().Be(400);
     ErrorFields(controller).Should().Contain(nameof(CreateHabitReq.CharityId));
     (await _db.Habits.AsNoTracking().SingleAsync(h => h.Id == habitId)).Version.Should().Be(1, "the update rolled back");
+  }
+
+  // ---- POST / PUT Habit: money stakes switched off (Stakes:Enabled false) ----
+
+  // A new habit can't have a money stake or a charity; a plain habit still saves and edits.
+  [SkippableTheory]
+  [InlineData("5.00", true, nameof(CreateHabitReq.Stake))]
+  [InlineData("0", true, nameof(CreateHabitReq.CharityId))]
+  public async Task StakesOff_CreateWithStakeOrCharity_Is400AndNotStored(string stake, bool charity, string field)
+  {
+    Skip.If(_conn == null, SkipReason);
+    var (userId, charityId, _) = await SeedUser();
+    var controller = Habits(userId, stakes: false);
+
+    var res = await controller.Create(userId, Habit(["Monday"], stake, charity ? charityId : null));
+
+    Status(res).Should().Be(400);
+    ErrorFields(controller).Should().Equal(field);
+    (await StoredDays(userId)).Should().BeEmpty();
+
+    var plain = Ok(await controller.Create(userId, Habit(["Monday"])));
+    Ok(await controller.Update(userId, plain.HabitId,
+      new UpdateHabitReq("Read", ["Monday"], "19:00:00", "0", null, true, Tz)));
+  }
+
+  // An old staked habit stays editable while stakes are off: its stake and charity, sent unchanged
+  // or left out, are kept for when stakes are switched on again. Changing them is refused.
+  [SkippableFact]
+  public async Task StakesOff_OldStakedHabit_EditsKeepTheStake_ChangesAre400()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var (userId, charityId, _) = await SeedUser();
+    var otherCharity = Guid.NewGuid();
+    _db.Charities.Add(new CharityData { Id = otherCharity, Name = $"Charity {otherCharity:N}" });
+    await _db.SaveChangesAsync();
+    var habitId = Ok(await Habits(userId).Create(userId, Habit(["Monday"], "10.00", charityId))).HabitId;
+    var off = Habits(userId, stakes: false);
+    async Task<HabitVersionData> Stored() => await _db.HabitVersions.AsNoTracking()
+      .Where(v => v.HabitId == habitId).OrderByDescending(v => v.Version).FirstAsync();
+
+    // Sent unchanged ("10" is the same amount as "10.00").
+    Ok(await off.Update(userId, habitId, new UpdateHabitReq("Run 6 km", ["Monday"], "19:00:00", "10", charityId, true, Tz)));
+    (await Stored()).Should().Match<HabitVersionData>(v =>
+      v.Task == "Run 6 km" && v.StakeCents == 1000 && v.CharityId == charityId);
+
+    // Left out: a missing stake keeps the stored stake and charity, whatever CharityId says.
+    Ok(await off.Update(userId, habitId, new UpdateHabitReq("Run 7 km", ["Monday"], "19:00:00", null, null, true, Tz)));
+    (await Stored()).Should().Match<HabitVersionData>(v =>
+      v.Task == "Run 7 km" && v.StakeCents == 1000 && v.CharityId == charityId);
+
+    // Changed, removed, or another charity: refused, and nothing is saved.
+    foreach (var (stake, charity, field) in new[]
+             {
+               ("5.00", charityId, nameof(UpdateHabitReq.Stake)),
+               ("0", charityId, nameof(UpdateHabitReq.Stake)),
+               ("10.00", otherCharity, nameof(UpdateHabitReq.CharityId)),
+             })
+    {
+      var res = await off.Update(userId, habitId,
+        new UpdateHabitReq("Run 8 km", ["Monday"], "19:00:00", stake, charity, true, Tz));
+      Status(res).Should().Be(400);
+      ErrorFields(off).Should().Equal(field);
+    }
+
+    (await Stored()).Should().Match<HabitVersionData>(v =>
+      v.Task == "Run 7 km" && v.StakeCents == 1000 && v.CharityId == charityId);
   }
 
   // ---- POST / PUT Habit: picture key ----

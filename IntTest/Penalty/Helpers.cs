@@ -14,6 +14,16 @@ public sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
   public IDisposable? OnChange(Action<T, string?> listener) => null;
 }
 
+// The money stake switch (Stakes:Enabled), on as before the switch existed, or off.
+public static class TestStakes
+{
+  public static readonly IOptionsMonitor<App.StartUp.Options.StakeOption> On =
+    new StaticOptionsMonitor<App.StartUp.Options.StakeOption>(new() { Enabled = true });
+
+  public static readonly IOptionsMonitor<App.StartUp.Options.StakeOption> Off =
+    new StaticOptionsMonitor<App.StartUp.Options.StakeOption>(new() { Enabled = false });
+}
+
 // Stub payment service: only ChargeStoredConsentAsync is exercised by the drain.
 // Everything else throws (never reached by PenaltyService.ProcessPending).
 public sealed class StubPaymentService(Func<string, Money, string, Result<PaymentIntentResult>> charge)
