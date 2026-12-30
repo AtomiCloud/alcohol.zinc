@@ -8,10 +8,15 @@ using NodaMoney;
 namespace App.Modules.Subscription;
 
 // Plan catalog over SubscriptionOption config: the single source of truth for
-// tiers, caps and prices.
-public class SubscriptionPlanProvider(IOptionsMonitor<SubscriptionOption> options)
+// tiers, caps and prices. With money stakes switched off (Stakes:Enabled), no plan runs
+// stake.money: the check dispatcher then skips the charity penalty for every miss.
+public class SubscriptionPlanProvider(
+  IOptionsMonitor<SubscriptionOption> options,
+  IOptionsMonitor<StakeOption> stakes)
   : ISubscriptionPlanProvider
 {
+  public const string MoneyStake = "stake.money";
+
   public Result<SubscriptionPlan> GetPlan(string tier)
   {
     var opt = options.CurrentValue;
@@ -44,7 +49,7 @@ public class SubscriptionPlanProvider(IOptionsMonitor<SubscriptionOption> option
         [Domain.Protection.FreezePolicies.StarterFreezesKey] = t.FreezeStarter
       },
       GracePeriodDays = opt.GracePeriodDays,
-      Features = t.Features.ToHashSet()
+      Features = t.Features.Where(f => stakes.CurrentValue.Enabled || f != MoneyStake).ToHashSet()
     };
   }
 

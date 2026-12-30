@@ -165,6 +165,35 @@ public class FriendStakeIntegrationTests : IAsyncLifetime
   private static readonly DateTime MondayMorningLa = U(2026, 1, 5, 17); // Mon 09:00 LA
   private static readonly DateTime AfterMondayLa = U(2026, 1, 6, 9); // Tue 01:00 LA
 
+  // Money stakes switched off: a missed day still counts as missed and still tells the watching
+  // friend, but makes no penalty, so nothing is charged later.
+  [SkippableFact]
+  public async Task StakesOff_MissedDay_TellsFriends_MakesNoPenalty()
+  {
+    Skip.If(_conn == null, SkipReason);
+    var owner = await SeedUser(Name("jimmy"), LosAngeles);
+    var alice = await SeedUser(Name("alice"));
+    await Befriend(owner, alice);
+    var habitId = await SeedHabit(owner);
+    (await Service().SetWatchers(owner, habitId, [alice])).IsSuccess().Should().BeTrue();
+
+    var inbox = new RecordingInbox();
+    var svc = Checks.Service(_db, new Checks.FreezeBase(0),
+      Checks.Setup(_db, Checks.PlansWith(stakes: false)), Binding(inbox));
+    await svc.OpenUpcoming(MondayMorningLa);
+    (await svc.CloseDue(AfterMondayLa)).Get().Should().Be(1);
+    (await svc.DispatchEvents(AfterMondayLa)).Get().Should().Be(1);
+
+    (await _db.HabitChecks.AsNoTracking().SingleAsync(c => c.HabitId == habitId)).Status
+      .Should().Be(HabitCheckStatusData.Missed);
+    inbox.To(alice).Should().ContainSingle();
+    (await _db.Penalties.CountAsync(p => p.UserId == owner)).Should().Be(0);
+    var ev = await _db.CheckEvents.AsNoTracking().SingleAsync(e => e.HabitId == habitId);
+    ev.DispatchedAtUtc.Should().NotBeNull();
+    (await _db.CheckEventDeliveries.AsNoTracking().Where(d => d.EventId == ev.Id).Select(d => d.BindingId).ToListAsync())
+      .Should().Equal("friends");
+  }
+
   [SkippableFact]
   public async Task MissedDay_TellsEachWatchingFriendOnce_NeverRemovedOrNonFriends()
   {

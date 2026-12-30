@@ -1,4 +1,5 @@
 using App.StartUp.Options;
+using CSharp_Result;
 using Domain.Disbursement;
 using Microsoft.Extensions.Options;
 
@@ -11,6 +12,7 @@ namespace App.Modules.Disbursement;
 public class DisbursementHostedService(
   IServiceProvider serviceProvider,
   IOptionsMonitor<DisbursementOption> options,
+  IOptionsMonitor<StakeOption> stakes,
   ILogger<DisbursementHostedService> logger
 ) : IHostedService, IDisposable
 {
@@ -41,17 +43,7 @@ public class DisbursementHostedService(
     }
     try
     {
-      var opt = options.CurrentValue;
-      var donor = new DonorIdentity
-      {
-        FirstName = opt.DonorFirstName,
-        LastName = opt.DonorLastName,
-        Email = opt.DonorEmail
-      };
-
-      using var scope = serviceProvider.CreateScope();
-      var svc = scope.ServiceProvider.GetRequiredService<IDisbursementService>();
-      var res = await svc.ProcessPending(donor, opt.MinPayoutCents, opt.MaxGroupsPerRun);
+      var res = await RunOnce(serviceProvider, options.CurrentValue, stakes.CurrentValue);
       if (res.IsSuccess())
         logger.LogInformation("Disbursement paid out {Count} group(s)", (int)res);
       else
@@ -65,6 +57,23 @@ public class DisbursementHostedService(
     {
       _gate.Release();
     }
+  }
+
+  // One payout pass. With money stakes off it pays out nothing; charged penalties stay unpaid
+  // until stakes are switched on again. Public for tests.
+  public static async Task<Result<int>> RunOnce(IServiceProvider provider, DisbursementOption opt,
+    StakeOption stakes)
+  {
+    if (!stakes.Enabled) return 0;
+    var donor = new DonorIdentity
+    {
+      FirstName = opt.DonorFirstName,
+      LastName = opt.DonorLastName,
+      Email = opt.DonorEmail
+    };
+    using var scope = provider.CreateScope();
+    var svc = scope.ServiceProvider.GetRequiredService<IDisbursementService>();
+    return await svc.ProcessPending(donor, opt.MinPayoutCents, opt.MaxGroupsPerRun);
   }
 
   public Task StopAsync(CancellationToken cancellationToken)

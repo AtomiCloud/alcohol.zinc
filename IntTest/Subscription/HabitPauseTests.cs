@@ -218,7 +218,7 @@ public class HabitPauseTests : IAsyncLifetime
         if (t.Key == "free") tier.HabitsMax = 2;
         return tier;
       }),
-    }));
+    }), new StaticOptionsMonitor<StakeOption>(new StakeOption { Enabled = true }));
 
   private SubscriptionRepository Subs() => new(_db, NullLogger<SubscriptionRepository>.Instance);
 

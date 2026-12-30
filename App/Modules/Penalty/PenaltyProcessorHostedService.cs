@@ -1,9 +1,13 @@
+using App.StartUp.Options;
+using CSharp_Result;
 using Domain.Penalty;
+using Microsoft.Extensions.Options;
 
 namespace App.Modules.Penalty;
 
 public class PenaltyProcessorHostedService(
   IServiceProvider serviceProvider,
+  IOptionsMonitor<StakeOption> stakes,
   ILogger<PenaltyProcessorHostedService> logger
 ) : IHostedService, IDisposable
 {
@@ -36,9 +40,7 @@ public class PenaltyProcessorHostedService(
     }
     try
     {
-      using var scope = serviceProvider.CreateScope();
-      var svc = scope.ServiceProvider.GetRequiredService<IPenaltyService>();
-      var res = await svc.ProcessPending(batchSize: 100, maxAttempts: 5);
+      var res = await RunOnce(serviceProvider, stakes.CurrentValue);
       if (res.IsSuccess())
       {
         logger.LogInformation("PenaltyProcessor drained {Count}", (int)res);
@@ -56,6 +58,16 @@ public class PenaltyProcessorHostedService(
     {
       _gate.Release();
     }
+  }
+
+  // One drain pass. With money stakes off it charges nothing and leaves pending rows for when they
+  // are switched on again. Public for tests.
+  public static async Task<Result<int>> RunOnce(IServiceProvider provider, StakeOption stakes)
+  {
+    if (!stakes.Enabled) return 0;
+    using var scope = provider.CreateScope();
+    var svc = scope.ServiceProvider.GetRequiredService<IPenaltyService>();
+    return await svc.ProcessPending(batchSize: 100, maxAttempts: 5);
   }
 
   public Task StopAsync(CancellationToken cancellationToken)

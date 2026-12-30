@@ -15,7 +15,7 @@ public record UpdateHabitReq(
     string Task,
     string[] DaysOfWeek,
     string? NotificationTime, // "HH:mm" or null: the phone reminder, none when null
-    string Stake,
+    string? Stake,           // Missing or null: keep the stored stake and charity (CharityId is ignored)
     Guid? CharityId,         // Needed only when Stake > 0; null or empty: no charity
     bool Enabled,
     string Timezone,         // string (e.g. "Asia/Singapore", "America/New_York")

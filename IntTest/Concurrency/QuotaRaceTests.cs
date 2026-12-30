@@ -240,7 +240,7 @@ public class QuotaRaceTests : IAsyncLifetime
       null!, NullLogger<HabitService>.Instance);
     var options = new StaticOptionsMonitor<HabitOption>(new HabitOption());
     return new HabitController(service, null!, null!, null!, new MonthOf(today), null!,
-      new CreateHabitReqValidator(options), new UpdateHabitReqValidator(options), new(), new(), new(), new())
+      new CreateHabitReqValidator(options), new UpdateHabitReqValidator(options), new(), new(), new(), new(), TestStakes.On)
     {
       ControllerContext = SignedIn(userId)
     };

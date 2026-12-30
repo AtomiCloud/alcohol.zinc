@@ -318,7 +318,7 @@ public class RoutineIntegrationTests : IAsyncLifetime
     var (owner, a, b, c) = await OwnerWithThreeHabits();
     var stranger = await SeedUser();
     var controller = new HabitController(HabitSvc(), null!, null!, null!, null!, null!,
-      null!, null!, new(), new(), new(), new())
+      null!, null!, new(), new(), new(), new(), TestStakes.On)
     {
       ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
       {
