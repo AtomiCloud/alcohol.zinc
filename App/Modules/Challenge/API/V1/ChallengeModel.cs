@@ -92,11 +92,10 @@ public record JoinPreviewRes(QuestSummaryRes Quest, UserRefRes Inviter, List<Use
   string? MyStatus, bool Full, bool CanUseStrava, DateTime ExpiresAt);
 
 // Public: the inviter's username and the quest. Never other members' names.
-// Full: no one else can join (20 friends). Always sent, but optional in the schema so adding it breaks no
-// client (a missing value means not full).
+// Full: no one else can join (20 friends).
 public record LinkPreviewRes(string InviterUsername, string Name, string? Cover, string Task, string Habit,
   decimal? GoalAmount, string? GoalUnit, string[] DaysOfWeek, int LengthDays, int MemberCount, DateTime ExpiresAt,
-  bool? Full);
+  bool Full);
 
 public record HistoryDateRes(string Date, string Result, int? StreakAfter);
 
