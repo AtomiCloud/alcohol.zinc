@@ -34,7 +34,8 @@ public record JoinPreview(Challenge Challenge, FriendUser Inviter, ParticipantSt
   bool CanUseStrava, DateTime ExpiresAtUtc);
 
 // What the public web page may show: the inviter, the quest and how many are in. Never other names.
-public record LinkPreview(string InviterUsername, ChallengeRecord Record, int MemberCount, DateTime ExpiresAtUtc);
+public record LinkPreview(string InviterUsername, ChallengeRecord Record, int MemberCount, bool Full,
+  DateTime ExpiresAtUtc);
 
 // One quest date for the calendar. Result: everyone_finished, covered, held, reset or waiting.
 public record HistoryDate(DateOnly Date, string Result, int? StreakAfter);
@@ -249,7 +250,7 @@ public class ChallengeService(
     var (link, c) = resolved.Get();
     var inviter = c.Participants.FirstOrDefault(p => p.User.UserId == link.UserId)?.User;
     return new LinkPreview(inviter?.Username ?? c.Host.Username, c.Principal.Record, c.Members().Count,
-      link.ExpiresAtUtc);
+      c.Full(), link.ExpiresAtUtc);
   }
 
   public async Task<Result<JoinPreview>> Preview(string userId, string code, DateTime nowUtc)
@@ -261,7 +262,7 @@ public class ChallengeService(
     var me = c.Participants.FirstOrDefault(p => p.User.UserId == userId);
     var strava = await entitlement.Allows(userId, StravaFeature);
     if (strava.IsFailure()) return strava.FailureOrDefault();
-    return new JoinPreview(c, inviter, me?.Status, c.Members().Count >= ChallengeRules.MaxMembers, strava.Get(),
+    return new JoinPreview(c, inviter, me?.Status, c.Full(), strava.Get(),
       link.ExpiresAtUtc);
   }
 
@@ -333,7 +334,7 @@ public class ChallengeService(
     if (linked.IsFailure()) return linked.FailureOrDefault();
     if (linked.Get() is not { } link) return (int?)null;
     if ((Challenge?)await repo.Get(challengeId) is not { } c) return (int?)null;
-    if (c.Members().Count >= ChallengeRules.MaxMembers) return new ChallengeException(ChallengeError.QuestFull);
+    if (c.Full()) return new ChallengeException(ChallengeError.QuestFull);
     var timezones = (Dictionary<string, string>)await repo.ListTimezones(ids);
     var me = c.Participants.First(p => p.User.UserId == userId);
     var asked = 0;

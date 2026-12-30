@@ -84,7 +84,7 @@ public static class ChallengeApiMapper
 
   public static LinkPreviewRes ToRes(this LinkPreview p) => new(p.InviterUsername, p.Record.Name, p.Record.Cover,
     p.Record.Task, p.Record.Habit, p.Record.GoalAmount, p.Record.GoalUnit, p.Record.DaysOfWeek, p.Record.LengthDays,
-    p.MemberCount, p.ExpiresAtUtc);
+    p.MemberCount, p.ExpiresAtUtc, p.Full);
 
   public static QuestAskRes ToRes(this QuestAsk a) => new(a.Ask.Id, a.Ask.Record.Code, a.From.ToRes(),
     a.Challenge.Principal.ToSummaryRes(), a.Challenge.Members().Count, a.Ask.Record.ExpiresAtUtc);

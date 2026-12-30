@@ -138,6 +138,9 @@ public record Challenge
     .. Participants.Where(p => p.Status == ParticipantStatus.Joined)
       .OrderBy(p => p.User.UserId == Principal.HostUserId ? 0 : 1).ThenBy(p => p.JoinedAtUtc),
   ];
+
+  // No one else can join: the quest has its 20 friends.
+  public bool Full() => Members().Count >= ChallengeRules.MaxMembers;
 }
 
 // What happened to the group on one confirmed date.

@@ -53,5 +53,7 @@ jobs:
           base: .api/base.json
           revision: .api/head.json
           fail-on: ERR
+          # Only new response fields are allowed: see .github/oasdiff/levels.txt.
+          config: .github/oasdiff/config.yaml
           review: 'false'
           github-token: ''

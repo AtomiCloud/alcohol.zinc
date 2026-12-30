@@ -318,7 +318,8 @@ public class ChallengeIntegrationTests : IAsyncLifetime
     // Any member can share: Jo joins on day 10 through Sam's link, and starts on their own today.
     var day10 = SgAt(10, 12);
     var samCode = await Link("sam", id, day10);
-    (await Quests().PreviewLink(samCode, day10)).Get()!.InviterUsername.Should().Be("sam");
+    var open = (await Quests().PreviewLink(samCode, day10)).Get()!;
+    (open.InviterUsername, open.Full).Should().Be(("sam", false));
     (await Join("jo", samCode, La, day10)).Status.Should().Be(ParticipantStatus.Joined);
     var jo = await _db.ChallengeParticipants.AsNoTracking().SingleAsync(p => p.UserId == "jo");
     (jo.StartsOn, jo.InvitedByUserId).Should().Be((new DateOnly(2027, 3, 9), "sam"));
@@ -327,6 +328,7 @@ public class ChallengeIntegrationTests : IAsyncLifetime
     for (var i = 4; i <= 20; i++) await Join(await User($"friend{i}"), samCode, Sg, day10);
     (await _db.ChallengeParticipants.CountAsync(p => p.ChallengeId == id && p.Status == (int)ParticipantStatus.Joined))
       .Should().Be(20);
+    (await Quests().PreviewLink(samCode, day10)).Get()!.Full.Should().BeTrue("the web page offers to start your own");
     (await Quests().Join(await User("friend21"), samCode, Sg, null, day10)).FailureOrDefault()
       .Should().BeOfType<ChallengeException>().Which.Error.Should().Be(ChallengeError.QuestFull);
 
