@@ -18,6 +18,23 @@ public static class QuestPushKinds
   public const string LetIn = "let_in"; // to the friend the host let in
   public const string SendAgain = "send_again"; // nobody joined in 2 days, to the host, once
   public const string Ended = "ended";
+  public const string Faces = "faces"; // shows nothing: a friend checked in or undid it, redraw the widget
+}
+
+// Faces pushes wake the app in the background. Apple asks for at most 2 or 3 of those an hour, so a
+// person gets at most one per window across all their quests: the first change sends at once, and
+// later changes in that window share one more push at the next window's start (the app then reads
+// every quest as it is). So each change is followed by a push sent after it.
+public static class FacesPush
+{
+  public static readonly TimeSpan Window = TimeSpan.FromMinutes(20);
+  public static readonly TimeSpan Ttl = TimeSpan.FromHours(1);
+
+  public static long WindowOf(DateTime nowUtc) => nowUtc.Ticks / Window.Ticks;
+
+  public static DateTime WindowStart(long window) => new(window * Window.Ticks, DateTimeKind.Utc);
+
+  public static string DedupeKey(string userId, long window) => $"{QuestPushKinds.Faces}:{userId}:{window}";
 }
 
 public enum QuestPushStatus

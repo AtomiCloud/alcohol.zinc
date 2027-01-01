@@ -480,6 +480,8 @@ public class ChallengeService(
     if (status is not (CheckStatus.Done or CheckStatus.Pending)) return;
     var c = (Challenge?)await repo.GetByHabit(habitId);
     if (c == null || c.Principal.Status != ChallengeStatus.Active) return;
+    foreach (var m in c.Members().Where(m => m.User.UserId != userId))
+      await QueueFaces(m, c.Principal.Id, nowUtc);
     var taking = c.Members().Where(p => IsOn(c, p, localDate)).ToList();
     var checks = await Checks(c, localDate, localDate);
     var done = taking.Where(p => StatusOn(p, localDate, checks, nowUtc) == MemberDayStatus.Done).ToList();
@@ -754,6 +756,28 @@ public class ChallengeService(
     return await SendOne(push, nowUtc);
   }
 
+  // One faces push in this window (FacesPush), or, when this window's is taken, one at the next
+  // window's start.
+  private async Task QueueFaces(ChallengeParticipantPrincipal member, Guid challengeId, DateTime nowUtc)
+  {
+    var window = FacesPush.WindowOf(nowUtc);
+    foreach (var (w, notBefore) in new[] { (window, nowUtc), (window + 1, FacesPush.WindowStart(window + 1)) })
+    {
+      var queued = await repo.EnqueuePush(new QuestPushRecord
+      {
+        UserId = member.User.UserId, Kind = QuestPushKinds.Faces, ChallengeId = challengeId,
+        Timezone = member.Timezone, NotBeforeUtc = notBefore, DedupeKey = FacesPush.DedupeKey(member.User.UserId, w),
+      });
+      if (queued.IsFailure())
+      {
+        logger.LogError(queued.FailureOrDefault(), "Queueing a faces push failed");
+        return;
+      }
+
+      if (queued.Get() != null) return;
+    }
+  }
+
   private async Task Enqueue(QuestPushRecord record)
   {
     var queued = await repo.EnqueuePush(record);
@@ -764,6 +788,7 @@ public class ChallengeService(
   private async Task<NudgeDelivery> SendOne(QuestPushPrincipal push, DateTime nowUtc)
   {
     var r = push.Record;
+    if (r.Kind == QuestPushKinds.Faces) return await SendFaces(push, nowUtc);
     var composed = await Compose(r, nowUtc);
     if (composed is not { } m)
     {
@@ -806,6 +831,32 @@ public class ChallengeService(
     var buzzed = decision.Buzz;
     await repo.MarkPush(push, QuestPushStatus.Sent, buzzed, nowUtc);
     return buzzed ? NudgeDelivery.Push : NudgeDelivery.Inbox;
+  }
+
+  // Shows nothing, so it keeps no quiet hours, takes no buzz and ignores mute: it only wakes the app
+  // to redraw its widget. Sent to anyone still in a quest; the app reads all their quests.
+  private async Task<NudgeDelivery> SendFaces(QuestPushPrincipal push, DateTime nowUtc)
+  {
+    var r = push.Record;
+    var c = r.ChallengeId is { } id ? (Challenge?)await repo.Get(id) : null;
+    if (c == null || c.Members().All(m => m.User.UserId != r.UserId))
+    {
+      await repo.MarkPush(push, QuestPushStatus.Dropped, false, nowUtc);
+      return NudgeDelivery.Inbox;
+    }
+
+    var data = new Dictionary<string, string>
+      { ["kind"] = $"quest_{QuestPushKinds.Faces}", ["challengeId"] = c.Principal.Id.ToString() };
+    var report = await devices.Push(r.UserId,
+      new PushMessage("", "", data, FacesPush.Ttl) { DataOnly = true, CollapseKey = QuestPushKinds.Faces });
+    if (report.Phones == 0 && report.Retry && QuestPushRetry.Next(nowUtc, push.Retries, report.RetryAfter) is { } next)
+    {
+      await repo.RetryPush(push, next);
+      return NudgeDelivery.Held;
+    }
+
+    await repo.MarkPush(push, report.Phones == 0 ? QuestPushStatus.Undelivered : QuestPushStatus.Sent, false, nowUtc);
+    return NudgeDelivery.Inbox;
   }
 
   private record Composed(string Title, string Body, bool Buzz);
