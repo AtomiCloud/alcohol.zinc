@@ -1,3 +1,10 @@
+## [1.76.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.75.0...v1.76.0) (2027-01-01)
+
+
+### ✨ Features ✨
+
+* **quest:** silent faces push on every check-in and undo ([#174](https://github.com/AtomiCloud/alcohol.zinc/issues/174)) ([5e9bec3](https://github.com/AtomiCloud/alcohol.zinc/commit/5e9bec3ba2fdca897ad9ae0fd1c23afc290efae5))
+
 ## [1.75.0](https://github.com/AtomiCloud/alcohol.zinc/compare/v1.74.0...v1.75.0) (2026-12-30)
 
 
