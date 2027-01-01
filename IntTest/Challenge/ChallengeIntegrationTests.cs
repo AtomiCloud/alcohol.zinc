@@ -713,6 +713,12 @@ public class ChallengeIntegrationTests : IAsyncLifetime
     Faces("token-mia").Should().BeEmpty();
     var (_, face, _) = _pushes.Sent.First(p => p.Token == "token-ana");
     (face.DataOnly, face.Data["kind"], face.Data["challengeId"]).Should().Be((true, "quest_faces", id.ToString()));
+    // It carries Ana's day and faces, so her phone redraws without asking zinc: Mia done, her not.
+    var quest = JsonDocument.Parse(face.Data["quests"]).RootElement.EnumerateArray().Should().ContainSingle().Subject;
+    (quest.GetProperty("id").GetString(), quest.GetProperty("date").GetString(), quest.GetProperty("me").GetBoolean())
+      .Should().Be((id.ToString(), "2027-03-02", false));
+    quest.GetProperty("m").EnumerateArray().Select(f => $"{f[0].GetString()}{f[1].GetInt32()}")
+      .Should().BeEquivalentTo("M1", "S0", "A0");
 
     // 6:35 Mia undoes it: this window's push is spent, so one more goes at 6:40 (the next 20 minute
     // window), after the undo. Sam finishing at 6:36 shares it for Ana, and wakes Mia at once.
@@ -724,6 +730,11 @@ public class ChallengeIntegrationTests : IAsyncLifetime
     await Day(SgAt(2, 6, 40));
     Faces("token-ana").Should().Equal(SgAt(2, 6, 31), SgAt(2, 6, 40));
     Faces("token-sam").Should().Equal(SgAt(2, 6, 31), SgAt(2, 6, 40));
+    // The 6:40 push tells Sam the state after the undo: only Sam is done.
+    var late = JsonDocument.Parse(_pushes.Sent.Last(p => p.Token == "token-sam").Message.Data["quests"]).RootElement[0];
+    late.GetProperty("me").GetBoolean().Should().BeTrue();
+    late.GetProperty("m").EnumerateArray().Select(f => $"{f[0].GetString()}{f[1].GetInt32()}")
+      .Should().BeEquivalentTo("M0", "S1", "A0");
     await Day(SgAt(2, 7, 30));
     Faces("token-ana").Should().HaveCount(2, "nothing changed since 6:40");
 

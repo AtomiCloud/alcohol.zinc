@@ -1,3 +1,4 @@
+using System.Text;
 using Domain.Check;
 
 namespace Domain.Challenge;
@@ -35,7 +36,25 @@ public static class FacesPush
   public static DateTime WindowStart(long window) => new(window * Window.Ticks, DateTimeKind.Utc);
 
   public static string DedupeKey(string userId, long window) => $"{QuestPushKinds.Faces}:{userId}:{window}";
+
+  // The push carries the faces, so the phone redraws its widget without asking zinc (a login token
+  // refreshed in the background could race the app's own). At most this many quests, well under
+  // FCM's 4 KB of data.
+  public const int MaxQuests = 10;
+
+  // A face's letter, as the app draws it: the first letter or number, upper case.
+  public static string Letter(string name)
+  {
+    foreach (var r in name.EnumerateRunes())
+      if (Rune.IsLetter(r) || Rune.IsNumber(r))
+        return Rune.ToUpperInvariant(r).ToString();
+    return "?";
+  }
 }
+
+// One quest in a faces push, for the person it goes to: their own day (Date), the group streak,
+// whether they are done (Me), and each friend's face, host first: [letter, 1 when done].
+public record FacesQuest(string Id, string Date, int Streak, bool Me, List<object[]> M);
 
 public enum QuestPushStatus
 {

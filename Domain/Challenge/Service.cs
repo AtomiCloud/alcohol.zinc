@@ -834,19 +834,23 @@ public class ChallengeService(
   }
 
   // Shows nothing, so it keeps no quiet hours, takes no buzz and ignores mute: it only wakes the app
-  // to redraw its widget. Sent to anyone still in a quest; the app reads all their quests.
+  // to redraw its widget, with the faces of every quest the person is in today (FacesPush).
   private async Task<NudgeDelivery> SendFaces(QuestPushPrincipal push, DateTime nowUtc)
   {
     var r = push.Record;
-    var c = r.ChallengeId is { } id ? (Challenge?)await repo.Get(id) : null;
-    if (c == null || c.Members().All(m => m.User.UserId != r.UserId))
+    var quests = await FacesOf(r.UserId, r.ChallengeId, nowUtc);
+    if (quests.Count == 0)
     {
       await repo.MarkPush(push, QuestPushStatus.Dropped, false, nowUtc);
       return NudgeDelivery.Inbox;
     }
 
     var data = new Dictionary<string, string>
-      { ["kind"] = $"quest_{QuestPushKinds.Faces}", ["challengeId"] = c.Principal.Id.ToString() };
+    {
+      ["kind"] = $"quest_{QuestPushKinds.Faces}",
+      ["challengeId"] = (r.ChallengeId ?? Guid.Parse(quests[0].Id)).ToString(),
+      ["quests"] = JsonSerializer.Serialize(quests, Json),
+    };
     var report = await devices.Push(r.UserId,
       new PushMessage("", "", data, FacesPush.Ttl) { DataOnly = true, CollapseKey = QuestPushKinds.Faces });
     if (report.Phones == 0 && report.Retry && QuestPushRetry.Next(nowUtc, push.Retries, report.RetryAfter) is { } next)
@@ -857,6 +861,31 @@ public class ChallengeService(
 
     await repo.MarkPush(push, report.Phones == 0 ? QuestPushStatus.Undelivered : QuestPushStatus.Sent, false, nowUtc);
     return NudgeDelivery.Inbox;
+  }
+
+  // The person's active quests scheduled on their today, the changed one first.
+  private async Task<List<FacesQuest>> FacesOf(string userId, Guid? changed, DateTime nowUtc)
+  {
+    var found = await repo.Search(new ChallengeSearch { UserId = userId });
+    if (found.IsFailure()) return [];
+    var faces = new List<FacesQuest>();
+    foreach (var c in found.Get().Where(c => c.Principal.Status == ChallengeStatus.Active)
+               .OrderBy(c => c.Principal.Id == changed ? 0 : 1))
+    {
+      var me = c.Members().FirstOrDefault(p => p.User.UserId == userId);
+      if (me == null) continue;
+      var today = CheckWindow.LocalDate(nowUtc, CheckWindow.Resolve(me.Timezone));
+      if (!c.Principal.IsScheduledOn(today)) continue;
+      var checks = await Checks(c, today, today);
+      bool Done(ChallengeParticipantPrincipal p) =>
+        IsOn(c, p, today) && StatusOn(p, today, checks, nowUtc) == MemberDayStatus.Done;
+      faces.Add(new FacesQuest(c.Principal.Id.ToString(), today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        c.Principal.Streak.Current, me.HabitId != null && Done(me),
+        [.. c.Members().Where(p => p.HabitId != null).Select(p => new object[] { FacesPush.Letter(p.User.Username), Done(p) ? 1 : 0 })]));
+      if (faces.Count == FacesPush.MaxQuests) break;
+    }
+
+    return faces;
   }
 
   private record Composed(string Title, string Body, bool Buzz);
