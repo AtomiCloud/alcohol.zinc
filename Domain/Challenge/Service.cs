@@ -480,8 +480,6 @@ public class ChallengeService(
     if (status is not (CheckStatus.Done or CheckStatus.Pending)) return;
     var c = (Challenge?)await repo.GetByHabit(habitId);
     if (c == null || c.Principal.Status != ChallengeStatus.Active) return;
-    foreach (var m in c.Members().Where(m => m.User.UserId != userId))
-      await QueueFaces(m, c.Principal.Id, nowUtc);
     var taking = c.Members().Where(p => IsOn(c, p, localDate)).ToList();
     var checks = await Checks(c, localDate, localDate);
     var done = taking.Where(p => StatusOn(p, localDate, checks, nowUtc) == MemberDayStatus.Done).ToList();
@@ -505,6 +503,10 @@ public class ChallengeService(
         DedupeKey = $"{kind}:{c.Principal.Id}:{localDate:yyyy-MM-dd}:{r.User.UserId}",
       });
     }
+
+    // After the pushes people see, so a failure here can't cost them those.
+    foreach (var m in c.Members().Where(m => m.User.UserId != userId))
+      await QueueFaces(m, c.Principal.Id, nowUtc);
   }
 
   public async Task<Result<int>> Tick(DateTime nowUtc)
@@ -849,7 +851,9 @@ public class ChallengeService(
     {
       ["kind"] = $"quest_{QuestPushKinds.Faces}",
       ["challengeId"] = (r.ChallengeId ?? Guid.Parse(quests[0].Id)).ToString(),
-      ["quests"] = JsonSerializer.Serialize(quests, Json),
+      ["quests"] = FacesPush.Serialize(quests),
+      // When this snapshot was taken: the phone keeps the newest, as pushes may arrive out of order.
+      ["at"] = nowUtc.ToString("O", CultureInfo.InvariantCulture),
     };
     var report = await devices.Push(r.UserId,
       new PushMessage("", "", data, FacesPush.Ttl) { DataOnly = true, CollapseKey = QuestPushKinds.Faces });

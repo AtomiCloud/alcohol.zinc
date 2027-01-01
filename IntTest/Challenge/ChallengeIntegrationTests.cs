@@ -698,8 +698,10 @@ public class ChallengeIntegrationTests : IAsyncLifetime
     var id = await Create("mia");
     var code = await Link("mia", id);
     foreach (var u in new[] { "sam", "ana" }) await Join(u, code);
-    // Ana muted the quest: her widget still redraws.
+    // Ana muted the quest: her widget still redraws. She is also in Sam's quest.
     (await Quests().UpdateMe("ana", id, true, null, false, null)).Get().Should().NotBeNull();
+    var other = await Create("sam", Walk() with { Name = "Readers", Habit = "Read" });
+    await Join("ana", await Link("sam", other));
     var mia = await HabitOf("mia", id);
     await Day(SgAt(2, 0, 5));
     _pushes.Sent.Clear();
@@ -713,12 +715,17 @@ public class ChallengeIntegrationTests : IAsyncLifetime
     Faces("token-mia").Should().BeEmpty();
     var (_, face, _) = _pushes.Sent.First(p => p.Token == "token-ana");
     (face.DataOnly, face.Data["kind"], face.Data["challengeId"]).Should().Be((true, "quest_faces", id.ToString()));
-    // It carries Ana's day and faces, so her phone redraws without asking zinc: Mia done, her not.
-    var quest = JsonDocument.Parse(face.Data["quests"]).RootElement.EnumerateArray().Should().ContainSingle().Subject;
-    (quest.GetProperty("id").GetString(), quest.GetProperty("date").GetString(), quest.GetProperty("me").GetBoolean())
-      .Should().Be((id.ToString(), "2027-03-02", false));
-    quest.GetProperty("m").EnumerateArray().Select(f => $"{f[0].GetString()}{f[1].GetInt32()}")
+    // It carries Ana's day and the faces of both her quests, the changed one first, so her phone
+    // redraws without asking zinc: Mia done, nobody else.
+    face.Data["at"].Should().Be(SgAt(2, 6, 31).ToString("O"));
+    var quests = JsonDocument.Parse(face.Data["quests"]).RootElement.EnumerateArray().ToList();
+    quests.Select(q => q.GetProperty("id").GetString()).Should().Equal(id.ToString(), other.ToString());
+    quests.Select(q => (q.GetProperty("date").GetString(), q.GetProperty("streak").GetInt32(),
+      q.GetProperty("me").GetBoolean())).Should().AllBeEquivalentTo(("2027-03-02", 0, false));
+    quests[0].GetProperty("m").EnumerateArray().Select(f => $"{f[0].GetString()}{f[1].GetInt32()}")
       .Should().BeEquivalentTo("M1", "S0", "A0");
+    quests[1].GetProperty("m").EnumerateArray().Select(f => $"{f[0].GetString()}{f[1].GetInt32()}")
+      .Should().Equal("S0", "A0");
 
     // 6:35 Mia undoes it: this window's push is spent, so one more goes at 6:40 (the next 20 minute
     // window), after the undo. Sam finishing at 6:36 shares it for Ana, and wakes Mia at once.
