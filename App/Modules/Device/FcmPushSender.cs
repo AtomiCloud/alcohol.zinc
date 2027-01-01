@@ -51,49 +51,9 @@ public class FcmPushSender(
         return PushResult.Retry();
       }
 
-      var ttl = (int)message.Ttl.TotalSeconds;
-      // Android shows one notification per tag (one per quest) on its channel: "quest" buzzes,
-      // "quest_quiet" doesn't. The app creates both channels.
-      var androidNotification = new Dictionary<string, object>();
-      if (message.ThreadId != null)
-      {
-        androidNotification["tag"] = message.ThreadId;
-        androidNotification["channel_id"] = message.Silent ? "quest_quiet" : "quest";
-      }
-
-      if (message.Silent) androidNotification["notification_priority"] = "PRIORITY_LOW";
-      var android = new Dictionary<string, object> { ["priority"] = "high", ["ttl"] = $"{ttl}s" };
-      if (androidNotification.Count > 0) android["notification"] = androidNotification;
-      if (message.CollapseKey != null) android["collapse_key"] = message.CollapseKey;
-
-      var headers = new Dictionary<string, string>
-      {
-        ["apns-priority"] = "10",
-        ["apns-expiration"] = DateTimeOffset.UtcNow.AddSeconds(ttl).ToUnixTimeSeconds().ToString(),
-      };
-      if (message.CollapseKey != null) headers["apns-collapse-id"] = message.CollapseKey;
-      // content-available wakes the app briefly, so it can drop a reminder the push made moot (and
-      // refresh the home screen widget).
-      var aps = new Dictionary<string, object> { ["content-available"] = 1 };
-      if (message.Silent) aps["interruption-level"] = "passive";
-      else aps["sound"] = "default";
-      if (message.ThreadId != null) aps["thread-id"] = message.ThreadId;
-      if (message.Category != null) aps["category"] = message.Category;
-
-      var body = new
-      {
-        message = new
-        {
-          token,
-          notification = new { title = message.Title, body = message.Body },
-          data = message.Data,
-          android,
-          apns = new { headers, payload = new { aps } }
-        }
-      };
       using var request = new HttpRequestMessage(HttpMethod.Post, $"v1/projects/{o.ProjectId}/messages:send")
       {
-        Content = JsonContent.Create(body)
+        Content = JsonContent.Create(Body(token, message, DateTimeOffset.UtcNow))
       };
       request.Headers.Authorization = new("Bearer", access);
       using var response = await Http.SendAsync(request);
@@ -122,6 +82,83 @@ public class FcmPushSender(
       logger.LogError("FCM send failed: {Type} {Message}", e.GetType().Name, e.Message);
       return e;
     }
+  }
+
+  // The FCM v1 send body for one token.
+  public static Dictionary<string, object> Body(string token, PushMessage message, DateTimeOffset now)
+  {
+    var ttl = (int)message.Ttl.TotalSeconds;
+    var expiration = now.AddSeconds(ttl).ToUnixTimeSeconds().ToString();
+    Dictionary<string, object> android, apns;
+    if (message.DataOnly)
+    {
+      // Nothing to show: Android hands Data to the app (normal priority, as Android may demote a
+      // high one that shows nothing). iOS wakes the app with a background push, which Apple requires
+      // to be push type "background", priority 5, and aps holding only content-available
+      // (developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app).
+      android = new Dictionary<string, object> { ["priority"] = "normal", ["ttl"] = $"{ttl}s" };
+      if (message.CollapseKey != null) android["collapse_key"] = message.CollapseKey;
+      apns = new Dictionary<string, object>
+      {
+        ["headers"] = new Dictionary<string, string>
+        {
+          ["apns-push-type"] = "background",
+          ["apns-priority"] = "5",
+          ["apns-expiration"] = expiration,
+        },
+        ["payload"] = new Dictionary<string, object>
+          { ["aps"] = new Dictionary<string, object> { ["content-available"] = 1 } },
+      };
+      return new Dictionary<string, object>
+      {
+        ["message"] = new Dictionary<string, object>
+          { ["token"] = token, ["data"] = message.Data, ["android"] = android, ["apns"] = apns },
+      };
+    }
+
+    // Android shows one notification per tag (one per quest) on its channel: "quest" buzzes,
+    // "quest_quiet" doesn't. The app creates both channels.
+    var androidNotification = new Dictionary<string, object>();
+    if (message.ThreadId != null)
+    {
+      androidNotification["tag"] = message.ThreadId;
+      androidNotification["channel_id"] = message.Silent ? "quest_quiet" : "quest";
+    }
+
+    if (message.Silent) androidNotification["notification_priority"] = "PRIORITY_LOW";
+    android = new Dictionary<string, object> { ["priority"] = "high", ["ttl"] = $"{ttl}s" };
+    if (androidNotification.Count > 0) android["notification"] = androidNotification;
+    if (message.CollapseKey != null) android["collapse_key"] = message.CollapseKey;
+
+    var headers = new Dictionary<string, string>
+    {
+      ["apns-priority"] = "10",
+      ["apns-expiration"] = expiration,
+    };
+    if (message.CollapseKey != null) headers["apns-collapse-id"] = message.CollapseKey;
+    // content-available wakes the app briefly, so it can drop a reminder the push made moot (and
+    // refresh the home screen widget).
+    var aps = new Dictionary<string, object> { ["content-available"] = 1 };
+    if (message.Silent) aps["interruption-level"] = "passive";
+    else aps["sound"] = "default";
+    if (message.ThreadId != null) aps["thread-id"] = message.ThreadId;
+    if (message.Category != null) aps["category"] = message.Category;
+    apns = new Dictionary<string, object>
+    {
+      ["headers"] = headers,
+      ["payload"] = new Dictionary<string, object> { ["aps"] = aps },
+    };
+    return new Dictionary<string, object>
+    {
+      ["message"] = new Dictionary<string, object>
+      {
+        ["token"] = token,
+        ["notification"] = new Dictionary<string, string> { ["title"] = message.Title, ["body"] = message.Body },
+        ["data"] = message.Data,
+        ["android"] = android,
+        ["apns"] = apns,
+      },
+    };
   }
 
   // FCM's error codes (firebase.google.com/docs/reference/fcm/rest/v1/ErrorCode) sorted by what to do

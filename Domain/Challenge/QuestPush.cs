@@ -1,3 +1,6 @@
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using Domain.Check;
 
 namespace Domain.Challenge;
@@ -18,7 +21,59 @@ public static class QuestPushKinds
   public const string LetIn = "let_in"; // to the friend the host let in
   public const string SendAgain = "send_again"; // nobody joined in 2 days, to the host, once
   public const string Ended = "ended";
+  public const string Faces = "faces"; // shows nothing: a friend checked in or undid it, redraw the widget
 }
+
+// Faces pushes wake the app in the background. Apple asks for at most 2 or 3 of those an hour, so a
+// person gets at most one per window across all their quests: the first change sends at once, and
+// later changes in that window share one more push at the next window's start (the app then reads
+// every quest as it is). So each change is followed by a push sent after it.
+public static class FacesPush
+{
+  public static readonly TimeSpan Window = TimeSpan.FromMinutes(20);
+  public static readonly TimeSpan Ttl = TimeSpan.FromHours(1);
+
+  public static long WindowOf(DateTime nowUtc) => nowUtc.Ticks / Window.Ticks;
+
+  public static DateTime WindowStart(long window) => new(window * Window.Ticks, DateTimeKind.Utc);
+
+  public static string DedupeKey(string userId, long window) => $"{QuestPushKinds.Faces}:{userId}:{window}";
+
+  // The push carries the faces, so the phone redraws its widget without asking zinc (a login token
+  // refreshed in the background could race the app's own). At most this many quests, and at most
+  // MaxBytes of them, so the push stays under FCM's and APNs' 4 KB.
+  public const int MaxQuests = 10;
+  public const int MaxBytes = 2500;
+
+  // Letters as plain UTF-8 ("É" is 2 bytes, not a 6 byte \u00C9).
+  private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+  // The quests as JSON, dropping the last ones until it fits MaxBytes.
+  public static string Serialize(List<FacesQuest> quests)
+  {
+    for (var n = quests.Count; n > 0; n--)
+    {
+      var json = JsonSerializer.Serialize(quests.Take(n), Json);
+      if (Encoding.UTF8.GetByteCount(json) <= MaxBytes) return json;
+    }
+
+    return "[]";
+  }
+
+  // A face's letter, as the app draws it: the first letter or number, upper case.
+  public static string Letter(string name)
+  {
+    foreach (var r in name.EnumerateRunes())
+      if (Rune.IsLetter(r) || Rune.IsNumber(r))
+        return Rune.ToUpperInvariant(r).ToString();
+    return "?";
+  }
+}
+
+// One quest in a faces push, for the person it goes to: their own day (Date), the group streak,
+// whether they are done (Me), and each friend's face, host first: [letter, 1 when done].
+public record FacesQuest(string Id, string Date, int Streak, bool Me, List<object[]> M);
 
 public enum QuestPushStatus
 {

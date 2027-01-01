@@ -209,6 +209,10 @@ public class ChallengeIntegrationTests : IAsyncLifetime
     await Quests().Tick(at);
   }
 
+  // The pushes a phone showed (faces pushes only wake the app).
+  private IEnumerable<(string Token, PushMessage Message, DateTime At)> Shown(string token) =>
+    _pushes.Sent.Where(p => p.Token == token && !p.Message.DataOnly);
+
   private async Task<Guid> HabitOf(string userId, Guid questId) =>
     (await _db.ChallengeParticipants.AsNoTracking().SingleAsync(p => p.UserId == userId && p.ChallengeId == questId))
     .HabitId!.Value;
@@ -648,18 +652,18 @@ public class ChallengeIntegrationTests : IAsyncLifetime
     await Report("mia", habits["mia"], SgAt(2, 6, 30));
     await Report("sam", habits["sam"], SgAt(2, 6, 40));
     await Day(SgAt(2, 7, 50));
-    _pushes.Sent.Where(p => p.Token == "token-ana").Should().BeEmpty("nothing before 8 am");
+    Shown("token-ana").Should().BeEmpty("nothing before 8 am");
     await Day(SgAt(2, 8));
-    var first = _pushes.Sent.Where(p => p.Token == "token-ana").Should().ContainSingle().Subject.Message;
+    var first = Shown("token-ana").Should().ContainSingle().Subject.Message;
     (first.Title, first.Body, first.Silent).Should().Be(("2/4 done", "mia and sam", false));
     first.Data["kind"].Should().Be("quest_finished");
 
     // 9:00: Mia nudges Ana. Under 2 hours since 8:00, so it waits until 10:00.
     (await Quests().Nudge("mia", id, "ana", SgAt(2, 9))).Get().Should().Be(NudgeDelivery.Held);
     await Day(SgAt(2, 9, 30));
-    _pushes.Sent.Count(p => p.Token == "token-ana").Should().Be(1);
+    Shown("token-ana").Count().Should().Be(1);
     await Day(SgAt(2, 10));
-    var nudge = _pushes.Sent.Where(p => p.Token == "token-ana").Last().Message;
+    var nudge = Shown("token-ana").Last().Message;
     (nudge.Title, nudge.Body, nudge.Silent).Should().Be(("mia nudged you", "Walk today?", false));
     (await Quests().Nudge("sam", id, "ana", SgAt(2, 10))).FailureOrDefault().Should()
       .BeOfType<ChallengeException>().Which.Error.Should().Be(ChallengeError.AlreadyNudged);
@@ -667,23 +671,87 @@ public class ChallengeIntegrationTests : IAsyncLifetime
     // 12:30: Jo finishes, so Ana is the last one: a third buzz. 20:30: still open arrives silently.
     await Report("jo", habits["jo"], SgAt(2, 12, 30));
     await Day(SgAt(2, 12, 33));
-    var last = _pushes.Sent.Where(p => p.Token == "token-ana").Last().Message;
+    var last = Shown("token-ana").Last().Message;
     (last.Title, last.Body, last.Silent).Should().Be(("Sunday crew", "Everyone else is done", false));
     await Day(SgAt(2, 20, 30));
-    var evening = _pushes.Sent.Where(p => p.Token == "token-ana").Last().Message;
+    var evening = Shown("token-ana").Last().Message;
     (evening.Title, evening.Body, evening.Silent).Should().Be(("Sunday crew needs you", "Still open today", true));
 
-    var ana = _pushes.Sent.Where(p => p.Token == "token-ana").ToList();
+    var ana = Shown("token-ana").ToList();
     ana.Count(p => !p.Message.Silent).Should().Be(3);
     ana.Should().OnlyContain(p => ChallengeTexts.Words(p.Message.Title) + ChallengeTexts.Words(p.Message.Body) <= 8);
     // Mia was done first: nobody's finish pushed her.
-    _pushes.Sent.Where(p => p.Token == "token-mia" && p.Message.Data["kind"] is "quest_finished" or "quest_last_one")
+    Shown("token-mia").Where(p => p.Message.Data["kind"] is "quest_finished" or "quest_last_one")
       .Should().BeEmpty();
 
     // A muted quest stays in the inbox but never pushes.
     (await Quests().UpdateMe("ana", id, true, null, false, null)).Get().Should().NotBeNull();
     await Day(SgAt(3, 21));
-    _pushes.Sent.Where(p => p.Token == "token-ana" && p.At > SgAt(3, 0)).Should().BeEmpty();
+    Shown("token-ana").Where(p => p.At > SgAt(3, 0)).Should().BeEmpty();
+  }
+
+  [SkippableFact]
+  public async Task Faces_EveryCheckInAndUndo_WakesTheOthersSilently_OncePerTwentyMinutes()
+  {
+    Skip.If(_conn == null, SkipReason);
+    foreach (var u in new[] { "mia", "sam", "ana" }) await User(u);
+    var id = await Create("mia");
+    var code = await Link("mia", id);
+    foreach (var u in new[] { "sam", "ana" }) await Join(u, code);
+    // Ana muted the quest: her widget still redraws. She is also in Sam's quest.
+    (await Quests().UpdateMe("ana", id, true, null, false, null)).Get().Should().NotBeNull();
+    var other = await Create("sam", Walk() with { Name = "Readers", Habit = "Read" });
+    await Join("ana", await Link("sam", other));
+    var mia = await HabitOf("mia", id);
+    await Day(SgAt(2, 0, 5));
+    _pushes.Sent.Clear();
+
+    // 6:30 am, before quiet hours end: Mia checks in. Sam and Ana's phones wake within the minute,
+    // showing nothing; Mia's doesn't.
+    await Report("mia", mia, SgAt(2, 6, 30));
+    await Day(SgAt(2, 6, 31));
+    Faces("token-sam").Should().Equal(SgAt(2, 6, 31));
+    Faces("token-ana").Should().Equal(SgAt(2, 6, 31));
+    Faces("token-mia").Should().BeEmpty();
+    var (_, face, _) = _pushes.Sent.First(p => p.Token == "token-ana");
+    (face.DataOnly, face.Data["kind"], face.Data["challengeId"]).Should().Be((true, "quest_faces", id.ToString()));
+    // It carries Ana's day and the faces of both her quests, the changed one first, so her phone
+    // redraws without asking zinc: Mia done, nobody else.
+    face.Data["at"].Should().Be(SgAt(2, 6, 31).ToString("O"));
+    var quests = JsonDocument.Parse(face.Data["quests"]).RootElement.EnumerateArray().ToList();
+    quests.Select(q => q.GetProperty("id").GetString()).Should().Equal(id.ToString(), other.ToString());
+    quests.Select(q => (q.GetProperty("date").GetString(), q.GetProperty("streak").GetInt32(),
+      q.GetProperty("me").GetBoolean())).Should().AllBeEquivalentTo(("2027-03-02", 0, false));
+    quests[0].GetProperty("m").EnumerateArray().Select(f => $"{f[0].GetString()}{f[1].GetInt32()}")
+      .Should().BeEquivalentTo("M1", "S0", "A0");
+    quests[1].GetProperty("m").EnumerateArray().Select(f => $"{f[0].GetString()}{f[1].GetInt32()}")
+      .Should().Equal("S0", "A0");
+
+    // 6:35 Mia undoes it: this window's push is spent, so one more goes at 6:40 (the next 20 minute
+    // window), after the undo. Sam finishing at 6:36 shares it for Ana, and wakes Mia at once.
+    (await CheckService().Undo("mia", mia, null, false, SgAt(2, 6, 35))).IsSuccess().Should().BeTrue();
+    await Report("sam", await HabitOf("sam", id), SgAt(2, 6, 36));
+    await Day(SgAt(2, 6, 37));
+    Faces("token-ana").Should().Equal(SgAt(2, 6, 31));
+    Faces("token-mia").Should().Equal(SgAt(2, 6, 37));
+    await Day(SgAt(2, 6, 40));
+    Faces("token-ana").Should().Equal(SgAt(2, 6, 31), SgAt(2, 6, 40));
+    Faces("token-sam").Should().Equal(SgAt(2, 6, 31), SgAt(2, 6, 40));
+    // The 6:40 push tells Sam the state after the undo: only Sam is done.
+    var late = JsonDocument.Parse(_pushes.Sent.Last(p => p.Token == "token-sam").Message.Data["quests"]).RootElement[0];
+    late.GetProperty("me").GetBoolean().Should().BeTrue();
+    late.GetProperty("m").EnumerateArray().Select(f => $"{f[0].GetString()}{f[1].GetInt32()}")
+      .Should().BeEquivalentTo("M0", "S1", "A0");
+    await Day(SgAt(2, 7, 30));
+    Faces("token-ana").Should().HaveCount(2, "nothing changed since 6:40");
+
+    // Faces pushes show nothing, so they never count as buzzes, and nothing was shown before 8 am.
+    (await _db.QuestPushes.AsNoTracking().AnyAsync(p => p.Kind == QuestPushKinds.Faces && p.Buzzed))
+      .Should().BeFalse();
+    _pushes.Sent.Where(p => !p.Message.DataOnly).Should().BeEmpty();
+
+    List<DateTime> Faces(string token) => _pushes.Sent
+      .Where(p => p.Token == token && p.Message.Data["kind"] == "quest_faces").Select(p => p.At).ToList();
   }
 
   [SkippableFact]
